@@ -80,6 +80,9 @@ public static class EvaluationHelper
     public static bool In(object? rightValue, object? leftValue, ExpressionEvaluationOptions options,
         CultureInfo cultureInfo)
     {
+        if (options.PreserveLegacyScorbBehavior)
+            return LegacyScorbIn(rightValue, leftValue, options, cultureInfo);
+
         return rightValue switch
         {
             string rightValueString => Contains(leftValue, rightValueString, options, cultureInfo),
@@ -88,6 +91,66 @@ public static class EvaluationHelper
             not null => ValuesEqual(leftValue, rightValue, options, cultureInfo),
             _ => throw new NCalcEvaluationException(
                 "'in' operator right value must implement IEnumerable, be a string or an object.")
+        };
+    }
+
+    private static bool LegacyScorbIn(object? rightValue, object? leftValue, ExpressionEvaluationOptions options,
+        CultureInfo cultureInfo)
+    {
+        if (rightValue is null)
+            throw new NCalcEvaluationException(
+                "'in' operator right value must implement IEnumerable, be a string or an object.");
+
+        if (rightValue is string text)
+            return Contains(leftValue, text, options, CultureInfo.InvariantCulture);
+
+        var noCoercion = options.NoStringTypeCoercion;
+        if (rightValue is IEnumerable<object?> values)
+        {
+            // A list containing only strings uses the configured comparer. In a mixed list,
+            // the legacy operator coerces int/string pairs only and otherwise uses object equality.
+            var items = values as object?[] ?? values.ToArray();
+            if (items.All(static item => item is string))
+            {
+                if (noCoercion && leftValue is not string)
+                    return false;
+                return items.Cast<string>().Contains(Convert.ToString(leftValue, cultureInfo) ?? string.Empty,
+                    options.StringComparer);
+            }
+
+            foreach (var item in items)
+            {
+                if (LegacyScorbMemberEquals(item, leftValue, noCoercion))
+                    return true;
+            }
+            return false;
+        }
+
+        if (rightValue is IEnumerable enumerable)
+        {
+            foreach (var item in enumerable)
+            {
+                if (leftValue is null ? item is null : LegacyScorbMemberEquals(leftValue, item, noCoercion))
+                    return true;
+            }
+            return false;
+        }
+
+        return LegacyScorbMemberEquals(rightValue, leftValue, noCoercion);
+    }
+
+    private static bool LegacyScorbMemberEquals(object? left, object? right, bool noCoercion)
+    {
+        if (noCoercion)
+            return EqualityComparer<object?>.Default.Equals(left, right);
+        if (left is null || right is null)
+            return false;
+
+        return (left, right) switch
+        {
+            (int number, string text) => number.ToString() == text,
+            (string text, int number) => text == number.ToString(),
+            _ => left.Equals(right)
         };
     }
 

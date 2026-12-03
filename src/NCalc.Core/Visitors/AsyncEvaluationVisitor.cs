@@ -142,7 +142,7 @@ public class AsyncEvaluationVisitor(
         var syncVisitor = (hasHandler || expressionFunction != null || asyncExpressionFunction != null)
             ? CreateEvaluationVisitor() : null;
 
-        var functionArgs = new FunctionEventArgs(
+        var functionData = new FunctionData(
             function.Identifier.Id,
             function.Parameters,
             context,
@@ -154,6 +154,7 @@ public class AsyncEvaluationVisitor(
 
         if (hasHandler)
         {
+            var functionArgs = new FunctionEventArgs(functionData);
             await OnEvaluateFunctionAsync(functionName, functionArgs);
 
             if (functionArgs.HasResult)
@@ -164,12 +165,12 @@ public class AsyncEvaluationVisitor(
         }
 
         if (expressionFunction != null)
-            return expressionFunction(functionArgs);
+            return expressionFunction(functionData);
 
         if (asyncExpressionFunction != null)
-            return await asyncExpressionFunction(functionArgs);
+            return await asyncExpressionFunction(functionData);
 
-        return await BuiltInFunctionHelper.EvaluateAsync(functionName, functionArgs);
+        return await BuiltInFunctionHelper.EvaluateAsync(functionName, functionData);
     }
 
     public virtual async Task<object?> Visit(Identifier identifier)

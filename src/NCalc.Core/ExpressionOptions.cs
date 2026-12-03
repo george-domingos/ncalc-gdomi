@@ -164,7 +164,12 @@ public enum ExpressionOptions
     /// Converts to <see cref="LogicalExpressionParserOptions.DisallowSingleEquals"/>.
     /// </remarks>
     [Display(Name = "Disallow Single Equals")]
-    DisallowSingleEquals = 1 << 19
+    DisallowSingleEquals = 1 << 19,
+
+    /// <summary>
+    /// Preserves the expression behavior of the NCalc version previously bundled with SCORB.
+    /// </summary>
+    PreserveLegacyScorbBehavior = 1 << 20
 }
 
 #if NETFRAMEWORK || NETSTANDARD2_0

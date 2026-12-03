@@ -7,32 +7,6 @@ namespace NCalc.Tests;
 public class ComparerTests
 {
     [Test]
-    [Arguments("'05' = 5", false)]
-    [Arguments("5 != '05'", true)]
-    [Arguments("'5' = 5", true)]
-    [Arguments("true = 'true'", true)]
-    [Arguments("in('05', 5)", false)]
-    [Arguments("in(5, '5')", true)]
-    public async Task ShouldCompareMixedStringsByTheirText(string formula, bool expected)
-    {
-        var expression = new Expression(formula, CultureInfo.InvariantCulture);
-
-        await Assert.That(expression.Evaluate<bool>()).IsEqualTo(expected);
-        await Assert.That(await expression.EvaluateAsync<bool>()).IsEqualTo(expected);
-    }
-
-    [Test]
-    public async Task ShouldEvaluateEachInArgumentOnce()
-    {
-        var evaluations = 0;
-        var expression = new Expression("in('05', candidate, '05')");
-        expression.AsyncParameters["candidate"] = _ => Task.FromResult<object>(++evaluations + 4);
-
-        await Assert.That(await expression.EvaluateAsync<bool>()).IsTrue();
-        await Assert.That(evaluations).IsEqualTo(1);
-    }
-
-    [Test]
     public async Task Should_Use_Case_Insensitive_Comparer_Issue_85()
     {
         var eif = new Expression("PageState == 'LIST'", ExpressionOptions.CaseInsensitiveStringComparer);

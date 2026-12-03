@@ -40,6 +40,8 @@ public static class BuiltInFunctionHelper
     ]).ToFrozenSet();
 
     private static readonly IReadOnlyList<string> BuiltInFunctionNames = Array.AsReadOnly([..Definitions.Select(static definition => definition.Name)]);
+    private static readonly IReadOnlyList<string> LegacyScorbBuiltInFunctionNames = Array.AsReadOnly(
+        BuiltInFunctionNames.Where(static name => !IsNewBuiltIn(name)).ToArray());
 
     private static readonly FrozenDictionary<string, BuiltInFunctionDefinition> CaseSensitiveDefinitions =
         Definitions.ToDictionary(static definition => definition.Name).ToFrozenDictionary(StringComparer.Ordinal);
@@ -49,15 +51,21 @@ public static class BuiltInFunctionHelper
 
     public static IReadOnlyList<string> GetBuiltInFunctionNames() => BuiltInFunctionNames;
 
+    public static IReadOnlyList<string> GetBuiltInFunctionNames(bool preserveLegacyScorbBehavior) =>
+        preserveLegacyScorbBehavior ? LegacyScorbBuiltInFunctionNames : BuiltInFunctionNames;
+
+    private static bool IsNewBuiltIn(string name) => name is "isNull" or "isNullOrEmpty" or "EscapeLike";
+
     public static object? Evaluate(
         string functionName,
-        FunctionEventArgs functionData)
+        FunctionData functionData)
     {
         var definitions = functionData.EvaluationOptions.IgnoreCaseAtBuiltInFunctions
             ? CaseInsensitiveDefinitions
             : CaseSensitiveDefinitions;
 
-        if (definitions.TryGetValue(functionName, out var definition))
+        if (definitions.TryGetValue(functionName, out var definition) &&
+            (!functionData.EvaluationOptions.PreserveLegacyScorbBehavior || !IsNewBuiltIn(definition.Name)))
             return definition.EvaluateFunc(functionData);
 
         throw new NCalcFunctionNotFoundException(functionName);
@@ -65,13 +73,14 @@ public static class BuiltInFunctionHelper
 
     public static async ValueTask<object?> EvaluateAsync(
         string functionName,
-        FunctionEventArgs functionData)
+        FunctionData functionData)
     {
         var definitions = functionData.EvaluationOptions.IgnoreCaseAtBuiltInFunctions
             ? CaseInsensitiveDefinitions
             : CaseSensitiveDefinitions;
 
-        if (definitions.TryGetValue(functionName, out var definition))
+        if (definitions.TryGetValue(functionName, out var definition) &&
+            (!functionData.EvaluationOptions.PreserveLegacyScorbBehavior || !IsNewBuiltIn(definition.Name)))
             return await definition.EvaluateFuncAsync(functionData);
 
         throw new NCalcFunctionNotFoundException(functionName);
@@ -122,13 +131,13 @@ public static class BuiltInFunctionHelper
             });
     }
 
-    private static void EnsureArgumentCount(FunctionEventArgs functionData, int expectedCount, string functionName)
+    private static void EnsureArgumentCount(FunctionData functionData, int expectedCount, string functionName)
     {
         if (functionData.Count != expectedCount)
             throw new NCalcEvaluationException($"{functionName}() takes exactly {expectedCount} argument{(expectedCount == 1 ? string.Empty : "s")}");
     }
 
-    private static object? EvaluateIf(FunctionEventArgs functionData)
+    private static object? EvaluateIf(FunctionData functionData)
     {
         EnsureArgumentCount(functionData, 3, "if");
 
@@ -136,7 +145,7 @@ public static class BuiltInFunctionHelper
         return condition ? functionData.Evaluate(1) : functionData.Evaluate(2);
     }
 
-    private static async ValueTask<object?> EvaluateIfAsync(FunctionEventArgs functionData)
+    private static async ValueTask<object?> EvaluateIfAsync(FunctionData functionData)
     {
         EnsureArgumentCount(functionData, 3, "if");
 
@@ -144,7 +153,7 @@ public static class BuiltInFunctionHelper
         return condition ? await functionData.EvaluateAsync(1) : await functionData.EvaluateAsync(2);
     }
 
-    private static object? EvaluateIn(FunctionEventArgs functionData)
+    private static object? EvaluateIn(FunctionData functionData)
     {
         if (functionData.Count < 2)
             throw new NCalcEvaluationException("in() takes at least 2 arguments");
@@ -159,7 +168,7 @@ public static class BuiltInFunctionHelper
         return BoxedValues.False;
     }
 
-    private static async ValueTask<object?> EvaluateInAsync(FunctionEventArgs functionData)
+    private static async ValueTask<object?> EvaluateInAsync(FunctionData functionData)
     {
         if (functionData.Count < 2)
             throw new NCalcEvaluationException("in() takes at least 2 arguments");
@@ -174,15 +183,19 @@ public static class BuiltInFunctionHelper
         return BoxedValues.False;
     }
 
-    private static bool InValuesEqual(object? left, object? right, FunctionEventArgs functionData)
+    private static bool InValuesEqual(object? left, object? right, FunctionData functionData)
     {
         var comparer = functionData.EvaluationOptions.StringComparer;
-        return TypeHelper.TryCompareEqualsRelaxed(left, right, comparer, out var equal)
-            ? equal
-            : TypeHelper.CompareUsingMostPreciseType(left, right, comparer, functionData.CultureInfo) == ComparisonResult.Equal;
+        if (functionData.EvaluationOptions.PreserveLegacyScorbBehavior)
+        {
+            if (TypeHelper.TryCompareLegacyText(left, right, comparer, out var equal))
+                return equal;
+            return TypeHelper.CompareUsingLegacyScorbRules(left, right, comparer, functionData.CultureInfo) == ComparisonResult.Equal;
+        }
+        return TypeHelper.CompareUsingMostPreciseType(left, right, comparer, functionData.CultureInfo) == ComparisonResult.Equal;
     }
 
-    private static object? EvaluateIfs(FunctionEventArgs functionData)
+    private static object? EvaluateIfs(FunctionData functionData)
     {
         EnsureIfsArgumentCount(functionData);
 
@@ -198,7 +211,7 @@ public static class BuiltInFunctionHelper
         return null;
     }
 
-    private static async ValueTask<object?> EvaluateIfsAsync(FunctionEventArgs functionData)
+    private static async ValueTask<object?> EvaluateIfsAsync(FunctionData functionData)
     {
         EnsureIfsArgumentCount(functionData);
 
@@ -214,22 +227,22 @@ public static class BuiltInFunctionHelper
         return null;
     }
 
-    private static void EnsureIfsArgumentCount(FunctionEventArgs functionData)
+    private static void EnsureIfsArgumentCount(FunctionData functionData)
     {
         if (functionData.Count < 3 || functionData.Count % 2 != 1)
             throw new NCalcEvaluationException("ifs() takes at least 3 arguments, or an odd number of arguments");
     }
 
-    private delegate object? UnaryFunction(object? value, FunctionEventArgs functionData);
-    private delegate object? BinaryFunction(object? left, object? right, FunctionEventArgs functionData);
+    private delegate object? UnaryFunction(object? value, FunctionData functionData);
+    private delegate object? BinaryFunction(object? left, object? right, FunctionData functionData);
 
     private sealed class BuiltInFunctionDefinition(
         string name,
-        Func<FunctionEventArgs, object?> evaluate,
-        Func<FunctionEventArgs, ValueTask<object?>> evaluateAsync)
+        Func<FunctionData, object?> evaluate,
+        Func<FunctionData, ValueTask<object?>> evaluateAsync)
     {
         public string Name { get; } = name;
-        public Func<FunctionEventArgs, object?> EvaluateFunc { get; } = evaluate;
-        public Func<FunctionEventArgs, ValueTask<object?>> EvaluateFuncAsync { get; } = evaluateAsync;
+        public Func<FunctionData, object?> EvaluateFunc { get; } = evaluate;
+        public Func<FunctionData, ValueTask<object?>> EvaluateFuncAsync { get; } = evaluateAsync;
     }
 }

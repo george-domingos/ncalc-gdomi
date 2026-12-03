@@ -15,10 +15,13 @@ public static partial class LogicalExpressionParser
         CultureInfo? culture = null,
         CancellationToken cancellationToken = default)
     {
-        if (TryParseCore(text, options ?? DefaultOptions, culture ?? CultureInfo.CurrentCulture, cancellationToken, out var result))
+        options ??= DefaultOptions;
+        if (TryParseCore(text, options, culture ?? CultureInfo.CurrentCulture, cancellationToken, out var result))
             return result;
 
-        throw new NCalcParserException("Invalid token in expression");
+        throw new NCalcParserException(options.PreserveLegacyScorbBehavior
+            ? "Invalid token in expression at position (1:1)"
+            : "Invalid token in expression");
     }
 
     public static LogicalExpression Parse(LogicalExpressionParseContext context, CultureInfo? culture = null)

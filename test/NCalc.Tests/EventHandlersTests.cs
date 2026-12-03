@@ -16,8 +16,8 @@ public class EventHandlersTests
         {
             if (name == "SecretOperation")
             {
-                args.Result = (int)args.Evaluate(0) +
-                    (int)args.Evaluate(1);
+                args.Result = (int)args.Parameters.Evaluate(0) +
+                    (int)args.Parameters.Evaluate(1);
             }
         };
 
@@ -34,7 +34,7 @@ public class EventHandlersTests
         e.EvaluateFunction += (name, args) =>
         {
             if (name == "SecretOperation")
-                args.Result = (int)args.Evaluate(0) + (int)args.Evaluate(1);
+                args.Result = (int)args.Parameters.Evaluate(0) + (int)args.Parameters.Evaluate(1);
         };
 
         await Assert.That(e.Evaluate(CancellationToken.None)).IsEqualTo(10);
@@ -57,8 +57,8 @@ public class EventHandlersTests
             if (name != "EndsWith")
                 return;
 
-            var firstParam = args.Evaluate(0);
-            var secondParam = args.Evaluate(1);
+            var firstParam = args.Parameters.Evaluate(0);
+            var secondParam = args.Parameters.Evaluate(1);
 
             if (firstParam is not string firstArg || secondParam is not string secondArg)
                 throw new FormatException();
@@ -160,10 +160,10 @@ public class EventHandlersTests
                     arg.Result = 1;
                     break;
                 case "func2":
-                    arg.Result = 2 * Convert.ToDouble(arg.Evaluate(0));
+                    arg.Result = 2 * Convert.ToDouble(arg.Parameters.Evaluate(0));
                     break;
                 case "func3":
-                    arg.Result = 3 * Convert.ToDouble(arg.Evaluate(0));
+                    arg.Result = 3 * Convert.ToDouble(arg.Parameters.Evaluate(0));
                     break;
             }
         };
@@ -270,8 +270,8 @@ public class EventHandlersTests
                     }
                 }
 
-                args.Result = (int)args.Evaluate(0) +
-                    (int)args.Evaluate(1);
+                args.Result = (int)args.Parameters.Evaluate(0) +
+                    (int)args.Parameters.Evaluate(1);
             }
         };
 
@@ -293,8 +293,8 @@ public class EventHandlersTests
             var id = name;
             if (name == "Repeat")
             {
-                var t = (int)args.Evaluate(1) - 1;
-                var r = (bool)args.Evaluate(0);
+                var t = (int)args.Parameters.Evaluate(1) - 1;
+                var r = (bool)args.Parameters.Evaluate(0);
                 if (r && id != null)
                 {
                     if (!times.ContainsKey(id))
@@ -321,16 +321,6 @@ public class EventHandlersTests
         e.Parameters["value"] = 13;
         await Assert.That(e.Evaluate<bool>(CancellationToken.None)).IsTrue();
         await Assert.That(times).HasSingleItem();
-    }
-
-    [Test]
-    public async Task ShouldUseNullOperandProvidedByBinaryHandler()
-    {
-        var expression = new Expression("missing ?? 7");
-        expression.EvaluateBinary += args => args.LeftResolvedValue = null;
-
-        await Assert.That(expression.Evaluate<int>()).IsEqualTo(7);
-        await Assert.That(await expression.EvaluateAsync<int>()).IsEqualTo(7);
     }
 
     [Test]

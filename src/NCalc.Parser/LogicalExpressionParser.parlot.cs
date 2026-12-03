@@ -149,7 +149,7 @@ public static partial class LogicalExpressionParser
         var openCurlyBrace = Terms.Char('{');
         var closeCurlyBrace = Terms.Char('}');
         var questionMark = Terms.Char('?');
-        var coalesce = Terms.Text("??");
+        var coalesce = Terms.Text("??").When((_, _) => !options.PreserveLegacyScorbBehavior);
         var colon = Terms.Char(':');
         var exclamation = Terms.Char('!');
 

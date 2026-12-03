@@ -43,10 +43,10 @@ public class ExpressionSeparatorTests
 
         expression.EvaluateFunction += (name, args) =>
         {
-            if (name == "CustomAdd" && args.Count == 2)
+            if (name == "CustomAdd" && args.Parameters.Count == 2)
             {
-                args.Result = Convert.ToDouble(args.Evaluate(0)) +
-                    Convert.ToDouble(args.Evaluate(1));
+                args.Result = Convert.ToDouble(args.Parameters.Evaluate(0)) +
+                    Convert.ToDouble(args.Parameters.Evaluate(1));
             }
         };
 

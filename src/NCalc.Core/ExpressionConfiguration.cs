@@ -40,6 +40,8 @@ public sealed class ExpressionConfiguration
         if (options == ExpressionOptions.None)
             return Default;
 
+        var preserveLegacyScorbBehavior = options.HasFlag(ExpressionOptions.PreserveLegacyScorbBehavior);
+
         // The option objects are passed to the constructor; an object initializer on the default constructor would
         // build a second set of them only to replace it.
         return new ExpressionConfiguration(
@@ -47,6 +49,7 @@ public sealed class ExpressionConfiguration
             {
                 AllowCharValues = options.HasFlag(ExpressionOptions.AllowCharValues),
                 DisallowSingleEquals = options.HasFlag(ExpressionOptions.DisallowSingleEquals),
+                PreserveLegacyScorbBehavior = preserveLegacyScorbBehavior,
                 FloatingPointNumberType = GetFloatingPointNumberType(options),
                 IntegerNumberType = GetIntegerNumberType(options)
             },
@@ -57,6 +60,7 @@ public sealed class ExpressionConfiguration
                 AllowNullParameter = options.HasFlag(ExpressionOptions.AllowNullParameter),
                 StringConcat = options.HasFlag(ExpressionOptions.StringConcat),
                 NoStringTypeCoercion = options.HasFlag(ExpressionOptions.NoStringTypeCoercion),
+                PreserveLegacyScorbBehavior = preserveLegacyScorbBehavior,
                 AllowNullOrEmptyExpressions = options.HasFlag(ExpressionOptions.AllowNullOrEmptyExpressions),
                 ArithmeticNullOrEmptyStringAsZero =
                     options.HasFlag(ExpressionOptions.ArithmeticNullOrEmptyStringAsZero),

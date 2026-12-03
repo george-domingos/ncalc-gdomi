@@ -96,13 +96,16 @@ internal static class EvaluationVisitorHelper
         if (TypeHelper.HasNullOrTypeConflict(a, b, options.StrictTypeMatching))
             return comparisonType == ComparisonType.NotEqual;
 
-        if (comparisonType is ComparisonType.Equal or ComparisonType.NotEqual &&
-            TypeHelper.TryCompareEqualsRelaxed(a, b, options.StringComparer, out var equal))
+        if (options.PreserveLegacyScorbBehavior &&
+            comparisonType is ComparisonType.Equal or ComparisonType.NotEqual &&
+            TypeHelper.TryCompareLegacyText(a, b, options.StringComparer, out var equal))
             return comparisonType == ComparisonType.Equal ? equal : !equal;
 
         var result = a is string leftString && b is string rightString
             ? CompareStrings(leftString, rightString, options.StringComparer)
-            : TypeHelper.CompareUsingMostPreciseType(a, b, options.StringComparer, cultureInfo);
+            : options.PreserveLegacyScorbBehavior
+                ? TypeHelper.CompareUsingLegacyScorbRules(a, b, options.StringComparer, cultureInfo)
+                : TypeHelper.CompareUsingMostPreciseType(a, b, options.StringComparer, cultureInfo);
 
         return comparisonType switch
         {

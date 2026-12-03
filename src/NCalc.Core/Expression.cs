@@ -470,14 +470,16 @@ public class Expression
             throw new NCalcException($"{nameof(ExpressionString)} cannot be null or empty.");
         }
 
-        if (Configuration.CacheEnabled && LogicalExpressionCache.TryGetValue(ExpressionString!, out var cached))
+        // The shared cache is keyed by text alone, but legacy SCORB accepts different syntax.
+        var cacheEnabled = Configuration.CacheEnabled && !ParserOptions.PreserveLegacyScorbBehavior;
+        if (cacheEnabled && LogicalExpressionCache.TryGetValue(ExpressionString!, out var cached))
             return cached;
 
         try
         {
             Error = null;
             var expression = CreateLogicalExpression(cancellationToken);
-            if (Configuration.CacheEnabled)
+            if (cacheEnabled)
                 LogicalExpressionCache.Set(ExpressionString!, expression);
             return expression;
         }

@@ -32,29 +32,38 @@ public static partial class TypeHelper
                ReferenceEquals(comparer, StringComparer.OrdinalIgnoreCase);
     }
 
-    public static bool TryCompareEqualsRelaxed(object? a, object? b, StringComparer comparer, out bool result)
+    internal static bool TryCompareLegacyText(object? left, object? right, StringComparer comparer, out bool equal)
     {
-        if (a is string left && b is not string)
+        if (left is string leftText && right is not string)
         {
-            result = CompareStringToNonString(left, b, comparer);
+            equal = comparer.Compare(leftText, right?.ToString()) == 0;
             return true;
         }
 
-        if (b is string right && a is not string)
+        if (right is string rightText && left is not string)
         {
-            result = CompareStringToNonString(right, a, comparer);
+            equal = comparer.Compare(rightText, left?.ToString()) == 0;
             return true;
         }
 
-        result = false;
+        equal = false;
         return false;
     }
 
-    private static bool CompareStringToNonString(string text, object? value, StringComparer comparer)
+    internal static ComparisonResult CompareUsingLegacyScorbRules(object? left, object? right, StringComparer comparer,
+        CultureInfo cultureInfo)
     {
-        if (value is bool boolean && bool.TryParse(text, out var parsed))
-            return parsed == boolean;
+        var type = GetLegacyComparisonType(left, right);
+        if (type == typeof(double) || type == typeof(float))
+            return CompareUsingMostPreciseType(left, right, comparer, cultureInfo);
 
-        return comparer.Equals(text, value?.ToString());
+        var convertedLeft = left is null ? null : Convert.ChangeType(left, type, cultureInfo);
+        var convertedRight = right is null ? null : Convert.ChangeType(right, type, cultureInfo);
+        return comparer.Compare(convertedLeft, convertedRight) switch
+        {
+            < 0 => ComparisonResult.Less,
+            > 0 => ComparisonResult.Greater,
+            _ => ComparisonResult.Equal
+        };
     }
 }

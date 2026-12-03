@@ -57,10 +57,10 @@ Configure <xref:NCalc.Helpers.MathOptions.FloatingPointNumberType> and
 floating-point option also selects decimal precision for the applicable math functions.
 
 ## Custom Functions
-Custom functions are created using the <xref:NCalc.Handlers.ExpressionFunction> delegate. The argument list is exposed as <xref:NCalc.Handlers.FunctionEventArgs>, which lets you evaluate parameters lazily when needed.
+Custom functions are created using the <xref:NCalc.Handlers.ExpressionFunction> delegate. The argument list is exposed as <xref:NCalc.Handlers.FunctionData>, which lets you evaluate parameters lazily when needed.
 ```csharp
 expression.Functions["SecretOperation"] = args => {
-    return (int)args.Evaluate(0) + (int)args.Evaluate(1);
+    return (int)args[0].Evaluate() + (int)args[1].Evaluate();
 };
 
 ```
@@ -71,7 +71,7 @@ You can also use event handlers to handle functions.
 expression.EvaluateFunction += delegate(string name, FunctionEventArgs args)
 {
     if (name == "SecretOperation")
-        args.Result = (int)args.Evaluate(0) + (int)args.Evaluate(1);
+        args.Result = (int)args.Parameters.Evaluate(0) + (int)args.Parameters.Evaluate(1);
 };
 ```
 

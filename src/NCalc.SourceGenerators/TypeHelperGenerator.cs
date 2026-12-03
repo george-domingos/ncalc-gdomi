@@ -108,6 +108,18 @@ public sealed class TypeHelperGenerator : IIncrementalGenerator
         GenerateComparisonResult(builder, "System.Collections.Comparer.Default.Compare(convertedA, convertedB)");
         builder.AppendLine("    }");
         builder.AppendLine();
+
+        // Legacy SCORB compares converted boxed values using the same type precedence.
+        builder.AppendLine("    private static Type GetLegacyComparisonType(object? a, object? b)");
+        builder.AppendLine("    {");
+        foreach (var type in metadata.BuiltInTypeOrder)
+        {
+            if (type != "object")
+                builder.AppendLine($"        if ({GenerateTypeMatchExpression(type)}) return typeof({type});");
+        }
+        builder.AppendLine("        return a?.GetType() ?? typeof(object);");
+        builder.AppendLine("    }");
+        builder.AppendLine();
     }
 
     private static string GenerateTypeMatchExpression(string type)

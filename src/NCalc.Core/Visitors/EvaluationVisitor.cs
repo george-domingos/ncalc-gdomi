@@ -95,7 +95,7 @@ public class EvaluationVisitor(
             context.TryGetFunction(functionName, out expressionFunction);
 
         var asyncVisitor = (hasHandler || expressionFunction != null) ? CreateAsyncEvaluationVisitor() : null;
-        var functionArgs = new FunctionEventArgs(
+        var functionData = new FunctionData(
             function.Identifier.Id,
             function.Parameters,
             context,
@@ -107,6 +107,7 @@ public class EvaluationVisitor(
 
         if (hasHandler)
         {
+            var functionArgs = new FunctionEventArgs(functionData);
             OnEvaluateFunction(functionName, functionArgs);
 
             if (functionArgs.HasResult)
@@ -116,9 +117,9 @@ public class EvaluationVisitor(
         }
 
         if (expressionFunction != null)
-            return expressionFunction(functionArgs);
+            return expressionFunction(functionData);
 
-        return BuiltInFunctionHelper.Evaluate(functionName, functionArgs);
+        return BuiltInFunctionHelper.Evaluate(functionName, functionData);
     }
 
     public virtual object? Visit(Identifier identifier)

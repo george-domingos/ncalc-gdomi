@@ -33,6 +33,11 @@ public sealed class ExpressionEvaluationOptions
     public bool NoStringTypeCoercion { get; init; }
 
     /// <summary>
+    /// Uses the legacy SCORB comparison, membership, and built-in function rules.
+    /// </summary>
+    public bool PreserveLegacyScorbBehavior { get; init; }
+
+    /// <summary>
     /// Allows null or empty expression text to evaluate without throwing.
     /// </summary>
     public bool AllowNullOrEmptyExpressions { get; init; }

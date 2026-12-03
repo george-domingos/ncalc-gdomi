@@ -210,7 +210,7 @@ public class ParametersAndFunctions
             _ = expression.Evaluate(CancellationToken.None);
         }
 
-        object Expression_EvaluateFunction(FunctionEventArgs args)
+        object Expression_EvaluateFunction(FunctionData args)
         {
             counter++;
             totalCounter++;

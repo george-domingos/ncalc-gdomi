@@ -16,6 +16,11 @@ public sealed class LogicalExpressionParserOptions
     public bool DisallowSingleEquals { get; init; }
 
     /// <summary>
+    /// Keeps the parsing behavior used by legacy SCORB expressions.
+    /// </summary>
+    public bool PreserveLegacyScorbBehavior { get; init; }
+
+    /// <summary>
     /// Gets the default parsed floating point number type.
     /// </summary>
     public FloatingPointNumberType FloatingPointNumberType { get; init; } = FloatingPointNumberType.Double;

@@ -43,30 +43,6 @@ public class BinaryEventArgs(
     private bool _leftResolved;
     private bool _rightResolved;
 
-    public bool HasChangedArgsValues { get; private set; }
-
-    public object? LeftResolvedValue
-    {
-        get => _leftResolvedValue;
-        set
-        {
-            _leftResolvedValue = value;
-            _leftResolved = true;
-            HasChangedArgsValues = true;
-        }
-    }
-
-    public object? RightResolvedValue
-    {
-        get => _rightResolvedValue;
-        set
-        {
-            _rightResolvedValue = value;
-            _rightResolved = true;
-            HasChangedArgsValues = true;
-        }
-    }
-
     /// <summary>
     /// Lazily evaluates and returns the left side expression. Resolved only once.
     /// </summary>

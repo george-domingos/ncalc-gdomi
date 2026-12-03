@@ -156,17 +156,17 @@ if (name == "SecretOperation")
 }
 ```
 
-In this fork, use `FunctionEventArgs.Evaluate(index)` to evaluate the argument with the function's current context, evaluation options, culture, and cancellation token.
+In v7, use `FunctionData.Evaluate(index)`. It evaluates the argument with the function's current context, evaluation options, culture, and cancellation token:
 
 ```csharp
 if (name == "SecretOperation")
 {
-    args.Result = (int)args.Evaluate(0) +
-        (int)args.Evaluate(1);
+    args.Result = (int)args.Parameters.Evaluate(0) +
+        (int)args.Parameters.Evaluate(1);
 }
 ```
 
-For asynchronous custom functions, use `await args.EvaluateAsync(index)`.
+For asynchronous custom functions, use `await args.Parameters.EvaluateAsync(index)` instead.
 
 ## Update custom factories and visitors
 
