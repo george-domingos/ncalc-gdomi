@@ -1,27 +1,35 @@
-﻿using NCalc.Handlers;
+using System.Runtime.CompilerServices;
+using NCalc.Factories;
+using NCalc.Handlers;
 using NCalc.Helpers;
+using NCalc.Exceptions;
 using static NCalc.Helpers.EvaluationHelper;
 
 namespace NCalc.Visitors;
 
 /// <summary>
-/// Class responsible to synchronously evaluating <see cref="LogicalExpression"/> objects into CLR objects.
+/// Class responsible to synchronously evaluating <see cref="LogicalExpression"/>.
 /// </summary>
-/// <param name="context">Contextual parameters of the <see cref="LogicalExpression"/>, like custom functions and parameters.</param>
-public class EvaluationVisitor(ExpressionContext context, CancellationToken cancellationToken = default, NCalc.Factories.IEvaluationVisitorFactory? evaluationVisitorFactory = null) : ILogicalExpressionVisitor<object?>
+public class EvaluationVisitor(
+    ExpressionContext context,
+    ExpressionEvaluationOptions options,
+    CultureInfo cultureInfo,
+    IEvaluationVisitorFactory? evaluationVisitorFactory = null,
+    CancellationToken cancellationToken = default) : ILogicalExpressionVisitor<object?>
 {
     protected CancellationToken CancellationToken { get; } = cancellationToken;
-    protected NCalc.Factories.IEvaluationVisitorFactory? EvaluationVisitorFactory { get; } = evaluationVisitorFactory;
+    protected IEvaluationVisitorFactory? EvaluationVisitorFactory { get; } = evaluationVisitorFactory;
 
     protected AsyncEvaluationVisitor CreateAsyncEvaluationVisitor()
     {
-        return EvaluationVisitorFactory?.CreateAsyncEvaluationVisitor(context, CancellationToken)
-               ?? new AsyncEvaluationVisitor(context, CancellationToken);
+        return EvaluationVisitorFactory?.CreateAsyncEvaluationVisitor(context, options, cultureInfo, CancellationToken)
+               ?? new AsyncEvaluationVisitor(context, options, cultureInfo, cancellationToken: CancellationToken);
     }
 
     public virtual object? Visit(TernaryExpression expression)
     {
-        var left = Convert.ToBoolean(expression.LeftExpression.Accept(this), context.CultureInfo);
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        var left = Convert.ToBoolean(expression.LeftExpression.Accept(this), cultureInfo);
 
         return left
             ? expression.MiddleExpression.Accept(this)
@@ -30,54 +38,84 @@ public class EvaluationVisitor(ExpressionContext context, CancellationToken canc
 
     public virtual object? Visit(BinaryExpression expression)
     {
-        var binaryEventArgs = new BinaryEventArgs(expression, this, CreateAsyncEvaluationVisitor(), CancellationToken);
-        OnEvaluateBinary(binaryEventArgs);
+        RuntimeHelpers.EnsureSufficientExecutionStack();
 
-        if (binaryEventArgs.HasResult)
-            return binaryEventArgs.Result;
-
-        if (expression.Type == BinaryExpressionType.And)
+        if (context.EvaluateBinaryHandler != null || GetType() != typeof(EvaluationVisitor))
         {
-            return Convert.ToBoolean(binaryEventArgs.LeftValue(), context.CultureInfo) &&
-                   Convert.ToBoolean(binaryEventArgs.RightValue(), context.CultureInfo);
+            var binaryEventArgs = new BinaryEventArgs(expression, this, CreateAsyncEvaluationVisitor(), CancellationToken);
+            OnEvaluateBinary(binaryEventArgs);
+
+            if (binaryEventArgs.HasResult)
+                return binaryEventArgs.Result;
+
+            return EvaluateBinaryCore(expression.Type, binaryEventArgs);
         }
 
-        if (expression.Type == BinaryExpressionType.Or)
+        return EvaluateBinaryCore(expression.Type, expression.LeftExpression, expression.RightExpression);
+    }
+
+    private object? EvaluateBinaryCore(BinaryExpressionType type, BinaryEventArgs args)
+    {
+        return type switch
         {
-            return Convert.ToBoolean(binaryEventArgs.LeftValue(), context.CultureInfo) ||
-                   Convert.ToBoolean(binaryEventArgs.RightValue(), context.CultureInfo);
-        }
+            BinaryExpressionType.And => BoxedValues.Box(Convert.ToBoolean(args.LeftValue(), cultureInfo) && Convert.ToBoolean(args.RightValue(), cultureInfo)),
+            BinaryExpressionType.Or => BoxedValues.Box(Convert.ToBoolean(args.LeftValue(), cultureInfo) || Convert.ToBoolean(args.RightValue(), cultureInfo)),
+            BinaryExpressionType.Coalesce => args.LeftValue() ?? args.RightValue(),
+                _ => EvaluationVisitorHelper.EvaluateBinary(type, args.LeftValue(), args.RightValue(), options, cultureInfo)
+        };
+    }
 
-        var left = binaryEventArgs.LeftValue();
-        var right = binaryEventArgs.RightValue();
-
-        return EvaluationVisitorHelper.EvaluateBinary(expression.Type, left, right, context);
+    private object? EvaluateBinaryCore(BinaryExpressionType type, LogicalExpression left, LogicalExpression right)
+    {
+        return type switch
+        {
+            BinaryExpressionType.And => BoxedValues.Box(Convert.ToBoolean(left.Accept(this), cultureInfo) && Convert.ToBoolean(right.Accept(this), cultureInfo)),
+            BinaryExpressionType.Or => BoxedValues.Box(Convert.ToBoolean(left.Accept(this), cultureInfo) || Convert.ToBoolean(right.Accept(this), cultureInfo)),
+            BinaryExpressionType.Coalesce => left.Accept(this) ?? right.Accept(this),
+                _ => EvaluationVisitorHelper.EvaluateBinary(type, left.Accept(this), right.Accept(this), options, cultureInfo)
+        };
     }
 
     public virtual object? Visit(UnaryExpression expression)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var result = expression.Expression.Accept(this);
 
-        return Unary(expression, result, context);
+        return Unary(expression, result, options, cultureInfo);
     }
 
     public virtual object? Visit(Function function)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var functionName = function.Identifier.Name;
+        var hasHandler = context.EvaluateFunctionHandler != null || GetType() != typeof(EvaluationVisitor);
+
+        ExpressionFunction? expressionFunction = null;
+        if (!hasHandler)
+            context.TryGetFunction(functionName, out expressionFunction);
+
+        var asyncVisitor = (hasHandler || expressionFunction != null) ? CreateAsyncEvaluationVisitor() : null;
         var functionArgs = new FunctionEventArgs(
             function.Identifier.Id,
             function.Parameters,
             context,
+            options,
+            cultureInfo,
             this,
-            CreateAsyncEvaluationVisitor(),
+            asyncVisitor,
             CancellationToken);
 
-        OnEvaluateFunction(functionName, functionArgs);
+        if (hasHandler)
+        {
+            OnEvaluateFunction(functionName, functionArgs);
 
-        if (functionArgs.HasResult)
-            return functionArgs.Result;
+            if (functionArgs.HasResult)
+                return functionArgs.Result;
 
-        if (context.Functions.TryGetValue(functionName, out var expressionFunction))
+            context.TryGetFunction(functionName, out expressionFunction);
+        }
+
+        if (expressionFunction != null)
             return expressionFunction(functionArgs);
 
         return BuiltInFunctionHelper.Evaluate(functionName, functionArgs);
@@ -85,7 +123,7 @@ public class EvaluationVisitor(ExpressionContext context, CancellationToken canc
 
     public virtual object? Visit(Identifier identifier)
     {
-        var value = EvaluationVisitorHelper.GetIdentifierValue(identifier, context, CancellationToken, EvaluationVisitorFactory);
+        var value = GetIdentifierValue(identifier);
 
         return value is Expression expression ? expression.Evaluate(CancellationToken) : value;
     }
@@ -94,7 +132,9 @@ public class EvaluationVisitor(ExpressionContext context, CancellationToken canc
 
     public virtual object? Visit(LogicalExpressionList list)
     {
-        if (list.Count == 0) return Array.Empty<object?>();
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        if (list.Count == 0)
+            return Array.Empty<object?>();
 
         var expressions = list.AsSpan();
         var listCount = expressions.Length;
@@ -109,11 +149,6 @@ public class EvaluationVisitor(ExpressionContext context, CancellationToken canc
         return result;
     }
 
-    protected bool Compare(object? a, object? b, ComparisonType comparisonType)
-    {
-        return EvaluationVisitorHelper.Compare(a, b, comparisonType, context);
-    }
-
     protected void OnEvaluateFunction(string name, FunctionEventArgs args)
     {
         context.EvaluateFunctionHandler?.Invoke(name, args);
@@ -122,5 +157,50 @@ public class EvaluationVisitor(ExpressionContext context, CancellationToken canc
     protected void OnEvaluateBinary(BinaryEventArgs args)
     {
         context.EvaluateBinaryHandler?.Invoke(args);
+    }
+
+    private object? GetIdentifierValue(Identifier identifier)
+    {
+        var identifierName = identifier.Name;
+
+        if (context.EvaluateParameterHandler != null)
+        {
+            var parameterArgs = new ParameterEventArgs(identifier.Id, CancellationToken);
+            context.EvaluateParameterHandler(identifierName, parameterArgs);
+
+            if (parameterArgs.HasResult)
+                return parameterArgs.Result;
+        }
+
+        if (context.TryGetParameter(identifierName, out var parameter))
+        {
+            if (parameter is Expression expression)
+                return EvaluateChildExpression(expression);
+
+            return parameter;
+        }
+
+        if (context.TryGetDynamicParameter(identifierName, out var dynamicParameter))
+            return dynamicParameter(new ParameterData(identifier.Id, context, CancellationToken));
+
+        if (identifierName.Equals("null", StringComparison.InvariantCultureIgnoreCase) &&
+            options.AllowNullParameter)
+        {
+            return null;
+        }
+
+        throw new NCalcParameterNotDefinedException(identifierName);
+    }
+
+    private object? EvaluateChildExpression(Expression expression)
+    {
+        var childContext = expression.Context;
+        context.ShareParametersWith(childContext);
+        expression.SetEvaluationVisitorFactory(EvaluationVisitorFactory);
+
+        using (childContext.AttachHandlersFrom(context))
+        {
+            return expression.Evaluate(CancellationToken);
+        }
     }
 }

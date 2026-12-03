@@ -72,6 +72,8 @@ public class OperatorsTests
     [Arguments("-1 ** 2", -1d)]
     [Arguments("(-1) ** 2", 1d)]
     [Arguments("2 ** 3 ** 2", 512d)]
+    [Arguments("2 ** 3 ** 2 ** 0", 8d)]
+    [Arguments("2 ** 3!", 64d)]
     [Arguments("(2 ** 3) ** 2", 64d)]
     [Arguments("2 * 3 ** 2", 18d)]
     [Arguments("2 ** 4 / 2", 8d)]
@@ -86,7 +88,7 @@ public class OperatorsTests
         var eif = new Expression("foo = true");
         eif.Parameters["foo"] = "true";
 
-        await Assert.That(eif.Evaluate(CancellationToken.None)).IsEqualTo(true);
+        await Assert.That(eif.Evaluate<bool>(CancellationToken.None)).IsTrue();
     }
 
     [Test]
@@ -107,6 +109,88 @@ public class OperatorsTests
         e.Parameters["a"] = 0;
 
         await Assert.That((bool)e.Evaluate(CancellationToken.None)!).IsFalse();
+    }
+
+    [Test]
+    public async Task ShouldEvaluateCoalesceOperator()
+    {
+        var nullLiteral = new Expression("null ?? true", ExpressionOptions.AllowNullParameter);
+        var nullParameter = new Expression("[foo] ?? true")
+        {
+            Parameters = { ["foo"] = null }
+        };
+        var nonNullParameter = new Expression("[foo] ?? true")
+        {
+            Parameters = { ["foo"] = false }
+        };
+
+        await Assert.That((bool)nullLiteral.Evaluate(CancellationToken.None)!).IsTrue();
+        await Assert.That((bool)nullParameter.Evaluate(CancellationToken.None)!).IsTrue();
+        await Assert.That((bool)nonNullParameter.Evaluate(CancellationToken.None)!).IsFalse();
+    }
+
+    [Test]
+    public async Task ShouldShortCircuitCoalesceOperator()
+    {
+        var expression = new Expression("[foo] ?? fallback()")
+        {
+            Parameters = { ["foo"] = "value" },
+            Functions = { ["fallback"] = _ => throw new InvalidOperationException() }
+        };
+
+        await Assert.That(expression.Evaluate(CancellationToken.None)).IsEqualTo("value");
+    }
+
+    [Test]
+    public async Task ShouldRespectCoalesceAssociativityAndPrecedence()
+    {
+        var logicalExpression = LogicalExpressionFactory.Create("[a] ?? [b] ?? [c]", cancellationToken: CancellationToken.None);
+        var expression = new Expression("[a] ?? [b] ? 1 : 2")
+        {
+            Parameters =
+            {
+                ["a"] = false,
+                ["b"] = true
+            }
+        };
+
+        await Assert.That(logicalExpression).IsTypeOf<BinaryExpression>();
+        await Assert.That(((BinaryExpression)logicalExpression).Type).IsEqualTo(BinaryExpressionType.Coalesce);
+        await Assert.That(((BinaryExpression)logicalExpression).RightExpression)
+            .IsTypeOf<BinaryExpression>();
+        await Assert.That(expression.Evaluate(CancellationToken.None)).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task ShouldAllowBinaryHandlerToOverrideCoalesceOperator()
+    {
+        var expression = new Expression("[foo] ?? false")
+        {
+            Parameters = { ["foo"] = null }
+        };
+        expression.EvaluateBinary += args =>
+        {
+            if (args.BinaryExpression.Type == BinaryExpressionType.Coalesce)
+                args.Result = "handled";
+        };
+
+        await Assert.That(expression.Evaluate(CancellationToken.None)).IsEqualTo("handled");
+    }
+
+    [Test]
+    public async Task ShouldEvaluateNullCoalesceOperandOnlyOnce()
+    {
+        var evaluations = 0;
+        var expression = new Expression("[foo] ?? true");
+        expression.DynamicParameters["foo"] = _ =>
+        {
+            evaluations++;
+            return null;
+        };
+        expression.EvaluateBinary += args => _ = args.LeftValue();
+
+        await Assert.That((bool)expression.Evaluate(CancellationToken.None)!).IsTrue();
+        await Assert.That(evaluations).IsEqualTo(1);
     }
 
     [Test]
@@ -152,42 +236,42 @@ public class OperatorsTests
             }
         };
 
-        await Assert.That(expression.Evaluate(CancellationToken.None)).IsEqualTo(false);
+        await Assert.That(expression.Evaluate<bool>(CancellationToken.None)).IsFalse();
         await Assert.That(new Expression("amount <= amount")
         {
             Parameters =
             {
                 ["amount"] = double.NaN
             }
-        }.Evaluate(CancellationToken.None)).IsEqualTo(false);
+        }.Evaluate<bool>(CancellationToken.None)).IsFalse();
         await Assert.That(new Expression("amount == amount")
         {
             Parameters =
             {
                 ["amount"] = double.NaN
             }
-        }.Evaluate(CancellationToken.None)).IsEqualTo(false);
+        }.Evaluate<bool>(CancellationToken.None)).IsFalse();
         await Assert.That(new Expression("amount != amount")
         {
             Parameters =
             {
                 ["amount"] = double.NaN
             }
-        }.Evaluate(CancellationToken.None)).IsEqualTo(true);
+        }.Evaluate<bool>(CancellationToken.None)).IsTrue();
     }
 
     [Test]
     public async Task Should_Use_IEEE754_Semantics_For_Computed_And_FloatNaN_Comparisons()
     {
-        await Assert.That(new Expression("(0.0 / 0.0) < 0").Evaluate(CancellationToken.None)).IsEqualTo(false);
-        await Assert.That(new Expression("(0.0 / 0.0) != (0.0 / 0.0)").Evaluate(CancellationToken.None)).IsEqualTo(true);
+        await Assert.That(new Expression("(0.0 / 0.0) < 0").Evaluate<bool>(CancellationToken.None)).IsFalse();
+        await Assert.That(new Expression("(0.0 / 0.0) != (0.0 / 0.0)").Evaluate<bool>(CancellationToken.None)).IsTrue();
         await Assert.That(new Expression("amount <= 0")
         {
             Parameters =
             {
                 ["amount"] = float.NaN
             }
-        }.Evaluate(CancellationToken.None)).IsEqualTo(false);
+        }.Evaluate<bool>(CancellationToken.None)).IsFalse();
     }
 
     [Test]

@@ -26,6 +26,7 @@ Debug.Assert(17 == expression.Evaluate());
 
 ```c#
 Debug.Assert(123456 == new Expression("123456").Evaluate()); // integers
+Debug.Assert(123456 == new Expression("123456").Evaluate<int>()); // typed integers
 Debug.Assert(new DateTime(2001, 01, 01) == new Expression("#01/01/2001#").Evaluate()); // datetime
 Debug.Assert(123.456 == new Expression("123.456").Evaluate()); // floating point numbers
 Debug.Assert(true == new Expression("true").Evaluate()); // booleans
@@ -60,6 +61,9 @@ Debug.Assert("だ" == new Expression(@"'\u3060'").Evaluate());
 Debug.Assert("\u0100" == new Expression(@"'\u0100'").Evaluate());
 ```
 
+#### Note
+If a string literal contains both valid (\uXXXX) and malformed/incomplete (\u) Unicode escape sequences, none of the Unicode sequences in that literal will be decoded.
+
 ### Parameters - Static and Dynamic
 
 ```c#
@@ -85,13 +89,12 @@ Debug.Assert(function()); //3
 
 ### Expression Serialization
 
-To convert an expression tree back to NCalc source
-text, use the explicit extension API <xref:NCalc.Extensions.LogicalExpressionExtensions.ToExpressionString(NCalc.LogicalExpression,System.Threading.CancellationToken)>.
-This API delegates to <xref:NCalc.Visitors.SerializationVisitor>. In older versions it was possible using <xref:System.Object.ToString>, but it's not a good practice as documented at [Microsoft docs](https://learn.microsoft.com/en-us/dotnet/api/system.object.tostring#notes-to-inheritors).
+To convert an expression tree back to NCalc source text, use <xref:NCalc.Expression.ToExpressionString(System.Boolean,System.Threading.CancellationToken)>.
+This method delegates to <xref:NCalc.Visitors.SerializationVisitor>. In older versions it was possible using <xref:System.Object.ToString>, but it's not a good practice as documented at [Microsoft docs](https://learn.microsoft.com/en-us/dotnet/api/system.object.tostring#notes-to-inheritors).
 
 ```csharp
-using NCalc.Extensions;
+using NCalc;
 
-var logicalExpression = LogicalExpressionFactory.Create("1 + 2");
-var expressionText = logicalExpression.ToExpressionString();
+var expression = new Expression("1 + 2");
+var expressionText = expression.ToExpressionString();
 ```

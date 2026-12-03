@@ -1,6 +1,4 @@
-﻿using System.Runtime.CompilerServices;
-
-namespace NCalc.Helpers;
+﻿namespace NCalc.Helpers;
 
 public static partial class TypeHelper
 {
@@ -17,93 +15,46 @@ public static partial class TypeHelper
         }
     }
 
-    public static bool HasNullOrTypeConflict(object? a, object? b, ExpressionOptions options)
+    public static bool HasNullOrTypeConflict(object? a, object? b, bool strictTypeMatching)
     {
         var na = IsNullOrWhiteSpace(a);
         var nb = IsNullOrWhiteSpace(b);
 
-        if (options.HasFlag(ExpressionOptions.StrictTypeMatching) && !na && !nb && a!.GetType() != b!.GetType())
+        if (strictTypeMatching && !na && !nb && a!.GetType() != b!.GetType())
             return true;
 
         return na != nb;
     }
 
-    public static StringComparer GetStringComparer(ComparisonOptions options)
+    public static bool IsOrdinal(StringComparer comparer)
     {
-        return options.IsOrdinal switch
-        {
-            true when options.IsCaseInsensitive => StringComparer.OrdinalIgnoreCase,
-            true => StringComparer.Ordinal,
-            false when options.IsCaseInsensitive => StringComparer.CurrentCultureIgnoreCase,
-            _ => StringComparer.CurrentCulture
-        };
+        return ReferenceEquals(comparer, StringComparer.Ordinal) ||
+               ReferenceEquals(comparer, StringComparer.OrdinalIgnoreCase);
     }
 
-    public static ComparisonResult CompareUsingMostPreciseType(object? a, object? b, ExpressionContext context)
-    {
-        var mpt = GetMostPreciseType(a?.GetType(), b?.GetType());
-
-        if (mpt == typeof(double))
-        {
-            var left = Convert.ToDouble(a, context.CultureInfo);
-            var right = Convert.ToDouble(b, context.CultureInfo);
-
-            if (double.IsNaN(left) || double.IsNaN(right))
-                return ComparisonResult.Unordered;
-
-            return left.CompareTo(right) switch
-            {
-                < 0 => ComparisonResult.Less,
-                > 0 => ComparisonResult.Greater,
-                _ => ComparisonResult.Equal
-            };
-        }
-
-        if (mpt == typeof(float))
-        {
-            var left = Convert.ToSingle(a, context.CultureInfo);
-            var right = Convert.ToSingle(b, context.CultureInfo);
-
-            if (float.IsNaN(left) || float.IsNaN(right))
-                return ComparisonResult.Unordered;
-
-            return left.CompareTo(right) switch
-            {
-                < 0 => ComparisonResult.Less,
-                > 0 => ComparisonResult.Greater,
-                _ => ComparisonResult.Equal
-            };
-        }
-
-        var aValue = a != null ? Convert.ChangeType(a, mpt, context.CultureInfo) : null;
-        var bValue = b != null ? Convert.ChangeType(b, mpt, context.CultureInfo) : null;
-
-        var comparer = context.GetStringComparer();
-
-        return comparer.Compare(aValue, bValue) switch
-        {
-            < 0 => ComparisonResult.Less,
-            > 0 => ComparisonResult.Greater,
-            _ => ComparisonResult.Equal
-        };
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool TryCompareEqualsRelaxed(object? a, object? b, StringComparer comparer, out bool result)
     {
-        if (a is string aStr && b is not string)
+        if (a is string left && b is not string)
         {
-            result = comparer.Compare(aStr, b?.ToString()) == 0;
+            result = CompareStringToNonString(left, b, comparer);
             return true;
         }
 
-        if (b is string bStr && a is not string)
+        if (b is string right && a is not string)
         {
-            result = comparer.Compare(bStr, a?.ToString()) == 0;
+            result = CompareStringToNonString(right, a, comparer);
             return true;
         }
 
         result = false;
         return false;
+    }
+
+    private static bool CompareStringToNonString(string text, object? value, StringComparer comparer)
+    {
+        if (value is bool boolean && bool.TryParse(text, out var parsed))
+            return parsed == boolean;
+
+        return comparer.Equals(text, value?.ToString());
     }
 }

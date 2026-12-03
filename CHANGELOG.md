@@ -1,3 +1,107 @@
+# 7.6.0
+
+## What's Changed
+* Guard visitors against stack overflow on deeply nested expressions by @MilanJa in https://github.com/ncalc/ncalc/pull/657
+* Create the context dictionaries on first use by @MilanJa in https://github.com/ncalc/ncalc/pull/658
+* Share the default configuration and build option objects once by @MilanJa in https://github.com/ncalc/ncalc/pull/659
+* Compare LIKE characters without allocating substrings by @MilanJa in https://github.com/ncalc/ncalc/pull/661
+* Reuse cached boolean instances by @Bykiev in https://github.com/ncalc/ncalc/pull/663
+* Collect parameter and function names in a single pass by @MilanJa in https://github.com/ncalc/ncalc/pull/660
+* Stop accumulating parent handlers on nested expression parameters by @MilanJa in https://github.com/ncalc/ncalc/pull/662
+* Skip the culture comparer when the LIKE or string comparison result is clear by @g4lb in https://github.com/ncalc/ncalc/pull/664
+* Decode string escapes in a single pass so an escaped backslash before u stays literal by @vtxe02023274 in https://github.com/ncalc/ncalc/pull/656
+* Reduce allocations during evaluation by @Bykiev in https://github.com/ncalc/ncalc/pull/655
+
+## New Contributors
+* @g4lb made their first contribution in https://github.com/ncalc/ncalc/pull/664
+
+# 7.5.0
+* Use ArgumentNullException.ThrowIfNull on modern frameworks by @Bykiev in https://github.com/ncalc/ncalc/pull/635
+* Compute decimal Pow by squaring instead of the exact BigDecimal power by @MilanJa in https://github.com/ncalc/ncalc/pull/640
+* Add .NET 11 targets by @Bykiev in https://github.com/ncalc/ncalc/pull/642
+* Serialize Guid values in ToExpressionString by @vtxe02023274 in https://github.com/ncalc/ncalc/pull/645
+* Escape quotes, backslashes and line breaks in serialized strings by @vtxe02023274 in https://github.com/ncalc/ncalc/pull/646
+* Optimize Guid parsing by @Bykiev in https://github.com/ncalc/ncalc/pull/652
+* Parlot v2.5.0 by @Bykiev in https://github.com/ncalc/ncalc/pull/647
+* Optimize string parsing by @Bykiev in https://github.com/ncalc/ncalc/pull/653
+* Improve DT parser performance by @Bykiev in https://github.com/ncalc/ncalc/pull/649
+* Optimize not parser by @Bykiev in https://github.com/ncalc/ncalc/pull/650
+* check InvalidOperatorSequence only at root expression by @Bykiev in https://github.com/ncalc/ncalc/pull/651
+* Serialize DateTime values in a shape the date literal parser accepts by @vtxe02023274 in https://github.com/ncalc/ncalc/pull/648
+* Throw on factorial overflow and keep decimals in lambda Round, Max and Min by @MilanJa in https://github.com/ncalc/ncalc/pull/641
+
+## New Contributors
+* @MilanJa made their first contribution in https://github.com/ncalc/ncalc/pull/640
+* @vtxe02023274 made their first contribution in https://github.com/ncalc/ncalc/pull/645
+
+# 7.4.0
+* Use Parlot 2.2 and its operator tables and string pools by @sebastienros in https://github.com/ncalc/ncalc/pull/633
+
+# 7.3.0
+* Use Parlot source generator by @sebastienros in https://github.com/ncalc/ncalc/pull/533
+* Parlot v2.1.0 by @Bykiev in https://github.com/ncalc/ncalc/pull/628
+* Update FastExpressionCompiler for new frameworks by @Bykiev in https://github.com/ncalc/ncalc/pull/629
+
+# 7.2.0
+* Add `ConcurrentAsyncEvaluation` option by @gumbarros in https://github.com/ncalc/ncalc/pull/615
+* Add `DisallowSingleEquals` option by @gumbarros in https://github.com/ncalc/ncalc/pull/619
+* Pin package versions by @Bykiev in https://github.com/ncalc/ncalc/pull/622
+* Fix skipped CI steps by @Bykiev in https://github.com/ncalc/ncalc/pull/623
+* Fix issues by @Bykiev in https://github.com/ncalc/ncalc/pull/624
+* Allow to run serialization tests in NativeAOT by @Bykiev in https://github.com/ncalc/ncalc/pull/625
+* Fix exponentiation with lambdas by @Bykiev in https://github.com/ncalc/ncalc/pull/626
+
+# 7.1.0
+* Refactor: Unify built-in function registration and evaluation by @gumbarros in https://github.com/ncalc/ncalc/pull/610
+* Add isNull and isNullOrEmpty built-in functions by @gumbarros in https://github.com/ncalc/ncalc/pull/612
+* Added null coalescing operator by @gumbarros in https://github.com/ncalc/ncalc/pull/613
+* Fix: Honor StringComparer at `in` comparisons when NoStringTypeCoercion is set by @cokert in https://github.com/ncalc/ncalc/pull/614
+
+# 7.0.2
+* Fix: Preserve dictionary comparers when copying `ExpressionContext` by @gumbarros in https://github.com/ncalc/ncalc/pull/608
+
+# 7.0.1
+* Add copy constructor to `ExpressionContext` by @gumbarros in https://github.com/ncalc/ncalc/pull/607
+
+# 7.0.0
+* Refactor expression configuration by separating immutable parsing/evaluation settings from runtime expression context by @gumbarros in https://github.com/ncalc/ncalc/pull/600
+* Add `ExpressionConfiguration`, `ExpressionEvaluationOptions` for explicit configuration.
+* Add `FloatingPointNumberType` and `IntegerNumberType` to configure parser number handling and string-to-number coercion in math helpers.
+* Improve parser caching by including culture in the parser cache key.
+* Refactor: Generate type-aware comparisons and optimize common numeric paths by @gumbarros in https://github.com/ncalc/ncalc/pull/601
+* Fix serialization of floating-point numbers by @gumbarros in https://github.com/ncalc/ncalc/pull/605
+
+## Breaking Changes
+* `ExpressionContext` now represents only per-evaluation runtime state. `StaticParameters` was renamed to `Parameters`, and `Options`, `CultureInfo`, `MathHelperOptions`, `ComparisonOptions`, and the implicit conversions from `ExpressionOptions`/`CultureInfo` were removed. Configure parsing and evaluation with `ExpressionConfiguration` instead.
+* `ExpressionContext` is no longer a `record` and all props are init only to incentive immutability.
+* `Expression.Options` no longer exposes the getter. It is kept only as a setter that replaces `Expression.Configuration` using `ExpressionConfiguration.FromOptions(...)`. Use `Expression.Configuration`, `Expression.ParserOptions`, `Expression.EvaluationOptions`, `Expression.CultureInfo`, and `Expression.Configuration.CacheEnabled`.
+* `Expression` constructors and `IExpressionFactory.Create` now accept `ExpressionConfiguration` and `CultureInfo`.
+*  `Parameters`, `DynamicParameters`, `AsyncParameters`, `Functions`, and `AsyncFunctions` on `Expression` no longer have setters. Mutate the dictionaries on `Expression.Context` or replace them through a new `ExpressionContext`.
+* `LogicalExpressionArgumentSeparator` was renamed to `ArgumentSeparator`.
+* `LogicalExpressionParserOptions` no longer exposes `DecimalAsDefault` and `LongAsDefault`. Use `FloatingPointNumberType` and `IntegerNumberType`.
+* `LogicalExpressionParser.GetOrCreateExpressionParser` now requires a `CultureInfo`, and `LogicalExpressionParser.Parse` accepts culture separately from parser options.
+* `ILogicalExpressionFactory.Create` now accepts `LogicalExpressionParserOptions?` and `CultureInfo?` instead of `ExpressionOptions`.
+* `IEvaluationVisitorFactory`, `EvaluationVisitor`, and `AsyncEvaluationVisitor` now require `ExpressionEvaluationOptions` and `CultureInfo`.
+* `LogicalExpression` extension methods `Evaluate(...)` and `EvaluateAsync(...)` were removed. Evaluate through `Expression` or instantiate the appropriate evaluation visitor.
+* `ComparisonOptions` was removed. Use `StringComparer` property.
+* `MathHelperOptions` was renamed to `MathOptions`.
+* `LogicalExpressionParserContext` was renamed to `LogicalExpressionParseContext` following Parlot convention
+* The `NCalc.Antlr` package/plugin was removed. Use the default Parlot parser or provide a custom `ILogicalExpressionFactory`.
+
+# 6.4.0
+* fix: small fix for Ln support in NCalc.LambdaCompilation by @gogolevsergey in https://github.com/ncalc/ncalc/pull/590
+* feat: Add LIKE escape support and EscapeLike helper by @gumbarros in https://github.com/ncalc/ncalc/pull/593
+* feat: Add optional evaluation visitor factory to Expression by @george-domingos in https://github.com/ncalc/ncalc/pull/591
+* feat: Add typed evaluation overloads by @gumbarros in https://github.com/ncalc/ncalc/pull/595
+* feat: Add async parameter callback support by @gumbarros in https://github.com/ncalc/ncalc/pull/596
+
+# 6.3.3
+* Fix `in` operator behavior for different types by @gumbarros in https://github.com/ncalc/ncalc/pull/588
+* Improve performance by caching expression helper options by @gumbarros in https://github.com/ncalc/ncalc/pull/589
+
+# 6.3.2
+* Fix numeric type coercion in `in` comparisons by @gumbarros in https://github.com/ncalc/ncalc/pull/587
+
 # 6.3.1
 * Changed `LogicalExpressionList` to implement `IReadOnlyList` instead of `IList` for improved performance by @george-domingos in https://github.com/ncalc/ncalc/pull/585
 
@@ -37,7 +141,7 @@
 * `ArgumentSeparator` was renamed to `LogicalExpressionArgumentSeparator`. `LogicalExpressionParserOptions` no longer exposes `Default`, `WithCultureInfo`, `WithArgumentSeparator`, `Create`, or the implicit `CultureInfo` conversion; use object initialization or the new constructors instead.
 * Sync and async evaluation were unified in `NCalc.Core`. `AsyncExpression`, `AsyncExpressionContext`, `IAsyncExpressionFactory`, `AsyncExpressionFactory`, `IAsyncEvaluationVisitorFactory`, `AsyncEvaluationVisitorFactory`, and `AsyncEvaluationVisitor` were removed; use `Expression`, `ExpressionContext`, `IExpressionFactory`, `IEvaluationVisitorFactory`, and `Expression.EvaluateAsync` instead.
 * Async DI customization methods were removed from `NCalcServiceBuilder`: use `WithExpressionFactory` and `WithEvaluationVisitorFactory` instead of `WithAsyncExpressionFactory` and `WithAsyncEvaluationVisitorFactory`.
-* Function and parameter callback delegates and argument types now use unified types in `NCalc.Handlers`. `FunctionArgs`, `ParameterArgs`, `ExpressionFunctionData`, `ExpressionParameterData`, `AsyncFunctionArgs`, `AsyncParameterArgs`, `AsyncExpressionFunctionData`, and `AsyncExpressionParameterData` were replaced by `FunctionEventArgs` and `ParameterEventArgs`.
+* Function and parameter callback delegates and argument types now use unified types in `NCalc.Handlers`. `FunctionArgs`, `ParameterArgs`, `ExpressionFunctionData`, `ExpressionParameterData`, `AsyncFunctionArgs`, `AsyncParameterArgs`, `AsyncExpressionFunctionData`, and `AsyncExpressionParameterData` were replaced by `FunctionEventArgs`, `ParameterEventArgs`, and `ParameterData`.
 * Function callback arguments no longer expose arrays of nested `Expression` or `AsyncExpression` instances. `FunctionEventArgs` exposes `LogicalExpression` arguments and provides `Evaluate(index)` / `EvaluateAsync(index)` helpers for evaluating them with the current `ExpressionContext`.
 * `AsyncExpressionFunction` now returns `Task<object?>` and receives `FunctionEventArgs`. `AsyncExpressionParameter` was removed; dynamic parameters now use `ExpressionParameter`.
 * `ExpressionBase<TExpressionContext>` and `ExpressionContextBase` were removed. Custom expression types should derive from or compose `Expression` and use `ExpressionContext`.

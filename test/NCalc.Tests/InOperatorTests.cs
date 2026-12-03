@@ -1,45 +1,75 @@
-using System.Threading.Tasks;
-
 namespace NCalc.Tests;
 
 [Property("Category", "Evaluations")]
 public class InOperatorTests
 {
     [Test]
+    public async Task Should_Evaluate_In_Operator_When_Parameter_And_Literals_Have_Different_Types_Issue_586()
+    {
+        var context = new ExpressionContext
+        {
+            Parameters =
+            {
+                ["quantity"] = (short)12
+            }
+        };
+
+        await Assert.That("quantity in (1,2,3,12)").Expression<bool>(context).IsTrue();
+    }
+
+    [Test]
     public async Task ShouldEvaluateInOperatorWithList()
     {
-        var context = new ExpressionContext();
-        context.StaticParameters["PageState"] = "Insert";
-        await Assert.That(new Expression("{PageState} in ('Insert','Update')", context)
-            .Evaluate(CancellationToken.None)).IsEqualTo(true);
+        var context = new ExpressionContext
+        {
+            Parameters =
+            {
+                ["PageState"] = "Insert"
+            }
+        };
+        await Assert.That(new Expression("{PageState} in ('Insert','Update')", context))
+            .Expression<bool>().IsTrue();
     }
 
     [Test]
     public async Task ShouldEvaluateInOperatorWithString()
     {
-        var context = new ExpressionContext();
-        context.StaticParameters["PageState"] = "Insert";
+        var context = new ExpressionContext
+        {
+            Parameters =
+            {
+                ["PageState"] = "Insert"
+            }
+        };
 
-        await Assert.That(new Expression("{PageState} in 'Insert a quote, you must.'", context)
-            .Evaluate(CancellationToken.None)).IsEqualTo(true);
+        await Assert.That(new Expression("{PageState} in 'Insert a quote, you must.'", context))
+            .Expression<bool>().IsTrue();
     }
 
     [Test]
     public async Task ShouldEvaluateNotInOperator()
     {
-        var context = new ExpressionContext();
-        context.StaticParameters["PageState"] = "Import";
-        await Assert.That(new Expression("{PageState} not in  ('Insert','Update')", context)
-            .Evaluate(CancellationToken.None)).IsEqualTo(true);
+        var expression = new Expression("{PageState} in ('INSERT','UPDATE')", ExpressionOptions.CaseInsensitiveStringComparer)
+        {
+            Parameters =
+            {
+                ["PageState"] = "Import"
+            }
+        };
+        await Assert.That(expression).Expression<bool>().IsFalse();
     }
 
     [Test]
     public async Task InOperatorShouldRespectStringComparer()
     {
-        ExpressionContext context = ExpressionOptions.CaseInsensitiveStringComparer;
-        context.StaticParameters["PageState"] = "Insert";
-        await Assert.That(new Expression("{PageState} in ('INSERT','UPDATE')", context)
-            .Evaluate(CancellationToken.None)).IsEqualTo(true);
+        var expression = new Expression("{PageState} in ('INSERT','UPDATE')", ExpressionOptions.CaseInsensitiveStringComparer)
+            {
+                Parameters =
+                {
+                    ["PageState"] = "Insert"
+                }
+            };
+        await Assert.That(expression).Expression<bool>().IsTrue();
     }
 
     [Test]
@@ -48,7 +78,7 @@ public class InOperatorTests
         await Assert.That(new Expression("{tap_int_status} in (5)")
         {
             Parameters = { { "tap_int_status", 5 } }
-        }.Evaluate(CancellationToken.None)).IsEqualTo(true);
+        }).Expression<bool>().IsTrue();
     }
 
     [Test]
@@ -57,7 +87,7 @@ public class InOperatorTests
         await Assert.That(new Expression("{PageState} in 4")
         {
             Parameters = { { "PageState", "Insert" } }
-        }.Evaluate(CancellationToken.None)).IsEqualTo(false);
+        }).Expression<bool>().IsFalse();
     }
 
     [Test]

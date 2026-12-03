@@ -1,11 +1,37 @@
-using NCalc.Exceptions;
-using System.Threading.Tasks;
+ using NCalc.Exceptions;
+using NCalc.Helpers;
 
 namespace NCalc.Tests;
 
 [Property("Category", "Comparer")]
 public class ComparerTests
 {
+    [Test]
+    [Arguments("'05' = 5", false)]
+    [Arguments("5 != '05'", true)]
+    [Arguments("'5' = 5", true)]
+    [Arguments("true = 'true'", true)]
+    [Arguments("in('05', 5)", false)]
+    [Arguments("in(5, '5')", true)]
+    public async Task ShouldCompareMixedStringsByTheirText(string formula, bool expected)
+    {
+        var expression = new Expression(formula, CultureInfo.InvariantCulture);
+
+        await Assert.That(expression.Evaluate<bool>()).IsEqualTo(expected);
+        await Assert.That(await expression.EvaluateAsync<bool>()).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task ShouldEvaluateEachInArgumentOnce()
+    {
+        var evaluations = 0;
+        var expression = new Expression("in('05', candidate, '05')");
+        expression.AsyncParameters["candidate"] = _ => Task.FromResult<object>(++evaluations + 4);
+
+        await Assert.That(await expression.EvaluateAsync<bool>()).IsTrue();
+        await Assert.That(evaluations).IsEqualTo(1);
+    }
+
     [Test]
     public async Task Should_Use_Case_Insensitive_Comparer_Issue_85()
     {
@@ -31,6 +57,33 @@ public class ComparerTests
         };
 
         await Assert.That((bool)issueExp.Evaluate(CancellationToken.None)).IsEqualTo(expectedResult);
+    }
+
+    [Test]
+    public async Task ShouldCompareAllGeneratedNumericTypesUsingMostPreciseType()
+    {
+        var cultureInfo = CultureInfo.InvariantCulture;
+
+        await Assert.That(TypeHelper.CompareUsingMostPreciseType(1m, 1, StringComparer.Ordinal, cultureInfo))
+            .IsEqualTo(ComparisonResult.Equal);
+        await Assert.That(TypeHelper.CompareUsingMostPreciseType(1d, 2f, StringComparer.Ordinal, cultureInfo))
+            .IsEqualTo(ComparisonResult.Less);
+        await Assert.That(TypeHelper.CompareUsingMostPreciseType(1f, 2L, StringComparer.Ordinal, cultureInfo))
+            .IsEqualTo(ComparisonResult.Less);
+        await Assert.That(TypeHelper.CompareUsingMostPreciseType((ulong)3, 2L, StringComparer.Ordinal, cultureInfo))
+            .IsEqualTo(ComparisonResult.Greater);
+        await Assert.That(TypeHelper.CompareUsingMostPreciseType(3L, (uint)2, StringComparer.Ordinal, cultureInfo))
+            .IsEqualTo(ComparisonResult.Greater);
+        await Assert.That(TypeHelper.CompareUsingMostPreciseType((uint)1, 2, StringComparer.Ordinal, cultureInfo))
+            .IsEqualTo(ComparisonResult.Less);
+        await Assert.That(TypeHelper.CompareUsingMostPreciseType((ushort)1, (short)2, StringComparer.Ordinal, cultureInfo))
+            .IsEqualTo(ComparisonResult.Less);
+        await Assert.That(TypeHelper.CompareUsingMostPreciseType((short)1, (byte)2, StringComparer.Ordinal, cultureInfo))
+            .IsEqualTo(ComparisonResult.Less);
+        await Assert.That(TypeHelper.CompareUsingMostPreciseType((byte)2, (sbyte)2, StringComparer.Ordinal, cultureInfo))
+            .IsEqualTo(ComparisonResult.Equal);
+        await Assert.That(TypeHelper.CompareUsingMostPreciseType("2", (sbyte)2, StringComparer.Ordinal, cultureInfo))
+            .IsEqualTo(ComparisonResult.Equal);
     }
 
     [Test]

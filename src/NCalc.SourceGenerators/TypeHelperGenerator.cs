@@ -30,36 +30,165 @@ public sealed class TypeHelperGenerator : IIncrementalGenerator
         builder.AppendLine("public static partial class TypeHelper");
         builder.AppendLine("{");
 
-        GenerateMostPreciseType(builder, metadata);
+        GenerateNumericTypeInfo(builder, metadata);
+        GenerateCompareUsingMostPreciseType(builder, metadata);
         GenerateMostPreciseNumberType(builder, metadata);
         GenerateCanConvertPrimitiveImplicitly(builder, metadata);
         GenerateIsNumberType(builder, metadata);
         GenerateIsReal(builder, metadata);
-        GenerateIsUnsignedType(builder, metadata);
-        GenerateTypeCodeExpandBits(builder, metadata);
 
         builder.AppendLine("}");
 
         return builder.ToString();
     }
 
-    private static void GenerateMostPreciseType(StringBuilder builder, NumericTypeMetadata metadata)
+    private static void GenerateNumericTypeInfo(StringBuilder builder, NumericTypeMetadata metadata)
     {
-        builder.AppendLine("    private static Type GetMostPreciseType(Type? a, Type? b)");
+        builder.AppendLine("    internal static NumericTypeInfo GetNumericTypeInfo(object value)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        switch (value)");
+        builder.AppendLine("        {");
+
+        foreach (var type in metadata.BinaryOperatorTypes)
+        {
+            builder.AppendLine($"            case {type.Keyword}:");
+            builder.AppendLine($"                return new NumericTypeInfo({type.TypeCode}, {type.BitSize}, {type.IsReal.ToString().ToLowerInvariant()}, {type.IsUnsigned.ToString().ToLowerInvariant()}, {type.ExpandBitsTypeCode ?? "TypeCode.Empty"});");
+        }
+
+        builder.AppendLine("            default:");
+        builder.AppendLine("                return default;");
+        builder.AppendLine("        }");
+        builder.AppendLine("    }");
+        builder.AppendLine();
+    }
+
+    private static void GenerateCompareUsingMostPreciseType(StringBuilder builder, NumericTypeMetadata metadata)
+    {
+        builder.AppendLine("    public static ComparisonResult CompareUsingMostPreciseType(object? a, object? b, StringComparer stringComparer, CultureInfo cultureInfo)");
         builder.AppendLine("    {");
 
         foreach (var type in metadata.BuiltInTypeOrder)
         {
-            builder.AppendLine($"        if (a == typeof({type}) || b == typeof({type}))");
+            if (type == "object")
+            {
+                continue;
+            }
+
+            var typeDefinition = metadata.Types.SingleOrDefault(definition => definition.Keyword == type);
+
+            if (typeDefinition is { SupportsSameTypeComparison: true })
+            {
+                GenerateSameTypeComparison(builder, typeDefinition);
+            }
+
+            builder.AppendLine($"        if ({GenerateTypeMatchExpression(type)})");
             builder.AppendLine("        {");
-            builder.AppendLine($"            return typeof({type});");
+
+            if (typeDefinition?.SupportsNaN == true)
+            {
+                GenerateFloatingPointComparison(builder, type);
+            }
+            else if (type == "string")
+            {
+                GenerateStringComparison(builder);
+            }
+            else
+            {
+                GenerateValueTypeComparison(builder, type);
+            }
+
             builder.AppendLine("        }");
             builder.AppendLine();
         }
 
-        builder.AppendLine("        return a ?? typeof(object);");
+        builder.AppendLine("        var comparisonType = a?.GetType() ?? b?.GetType() ?? typeof(object);");
+        builder.AppendLine("        var convertedA = a != null ? Convert.ChangeType(a, comparisonType, cultureInfo) : null;");
+        builder.AppendLine("        var convertedB = b != null ? Convert.ChangeType(b, comparisonType, cultureInfo) : null;");
+        builder.AppendLine();
+        GenerateComparisonResult(builder, "System.Collections.Comparer.Default.Compare(convertedA, convertedB)");
         builder.AppendLine("    }");
         builder.AppendLine();
+    }
+
+    private static string GenerateTypeMatchExpression(string type)
+    {
+        return $"a is {type} || b is {type}";
+    }
+
+    private static void GenerateSameTypeComparison(StringBuilder builder, NumericTypeDefinition typeDefinition)
+    {
+        var type = typeDefinition.Keyword;
+        var left = $"{type}Left";
+        var right = $"{type}Right";
+
+        builder.AppendLine($"        if (a is {type} {left} && b is {type} {right})");
+        builder.AppendLine("        {");
+
+        if (typeDefinition.SupportsNaN)
+        {
+            builder.AppendLine($"            if ({type}.IsNaN({left}) || {type}.IsNaN({right}))");
+            builder.AppendLine("                return ComparisonResult.Unordered;");
+            builder.AppendLine();
+        }
+
+        GenerateComparisonResult(builder, $"{left}.CompareTo({right})");
+        builder.AppendLine("        }");
+        builder.AppendLine();
+    }
+
+    private static void GenerateFloatingPointComparison(StringBuilder builder, string type)
+    {
+        var conversionMethod = type == "double" ? "ToDouble" : "ToSingle";
+
+        builder.AppendLine($"            var left = Convert.{conversionMethod}(a, cultureInfo);");
+        builder.AppendLine($"            var right = Convert.{conversionMethod}(b, cultureInfo);");
+        builder.AppendLine();
+        builder.AppendLine($"            if ({type}.IsNaN(left) || {type}.IsNaN(right))");
+        builder.AppendLine("                return ComparisonResult.Unordered;");
+        builder.AppendLine();
+        GenerateComparisonResult(builder, "left.CompareTo(right)");
+    }
+
+    private static void GenerateStringComparison(StringBuilder builder)
+    {
+        builder.AppendLine("            var left = a != null ? Convert.ToString(a, cultureInfo) : null;");
+        builder.AppendLine("            var right = b != null ? Convert.ToString(b, cultureInfo) : null;");
+        builder.AppendLine();
+        GenerateComparisonResult(builder, "stringComparer.Compare(left, right)");
+    }
+
+    private static void GenerateValueTypeComparison(StringBuilder builder, string type)
+    {
+        var conversionMethod = type switch
+        {
+            "decimal" => "ToDecimal",
+            "long" => "ToInt64",
+            "ulong" => "ToUInt64",
+            "int" => "ToInt32",
+            "uint" => "ToUInt32",
+            "short" => "ToInt16",
+            "ushort" => "ToUInt16",
+            "byte" => "ToByte",
+            "sbyte" => "ToSByte",
+            "char" => "ToChar",
+            "bool" => "ToBoolean",
+            _ => throw new InvalidOperationException($"Unsupported value type '{type}'.")
+        };
+
+        builder.AppendLine($"            {type}? left = a != null ? Convert.{conversionMethod}(a, cultureInfo) : null;");
+        builder.AppendLine($"            {type}? right = b != null ? Convert.{conversionMethod}(b, cultureInfo) : null;");
+        builder.AppendLine();
+        GenerateComparisonResult(builder, "Nullable.Compare(left, right)");
+    }
+
+    private static void GenerateComparisonResult(StringBuilder builder, string comparisonExpression)
+    {
+        builder.AppendLine($"            return {comparisonExpression} switch");
+        builder.AppendLine("            {");
+        builder.AppendLine("                < 0 => ComparisonResult.Less,");
+        builder.AppendLine("                > 0 => ComparisonResult.Greater,");
+        builder.AppendLine("                _ => ComparisonResult.Equal");
+        builder.AppendLine("            };");
     }
 
     private static void GenerateMostPreciseNumberType(StringBuilder builder, NumericTypeMetadata metadata)
@@ -141,52 +270,6 @@ public sealed class TypeHelperGenerator : IIncrementalGenerator
         builder.AppendLine("                return true;");
         builder.AppendLine("            default:");
         builder.AppendLine("                return false;");
-        builder.AppendLine("        }");
-        builder.AppendLine("    }");
-        builder.AppendLine();
-    }
-
-    private static void GenerateIsUnsignedType(StringBuilder builder, NumericTypeMetadata metadata)
-    {
-        var unsignedTypes = metadata.BinaryOperatorTypes.Where(type => type.IsUnsigned);
-
-        builder.AppendLine("    public static bool IsUnsignedType(object? value)");
-        builder.AppendLine("    {");
-        builder.AppendLine("        switch (value)");
-        builder.AppendLine("        {");
-
-        foreach (var type in unsignedTypes)
-        {
-            builder.AppendLine($"            case {type.Keyword}:");
-        }
-
-        builder.AppendLine("                return true;");
-        builder.AppendLine("            default:");
-        builder.AppendLine("                return false;");
-        builder.AppendLine("        }");
-        builder.AppendLine("    }");
-        builder.AppendLine();
-    }
-
-    private static void GenerateTypeCodeExpandBits(StringBuilder builder, NumericTypeMetadata metadata)
-    {
-        builder.AppendLine("    public static TypeCode TypeCodeExpandBits(TypeCode typeCode)");
-        builder.AppendLine("    {");
-        builder.AppendLine("        switch (typeCode)");
-        builder.AppendLine("        {");
-
-        foreach (var group in metadata.TypeCodeExpandBitsTypes.GroupBy(type => type.ExpandBitsTypeCode))
-        {
-            foreach (var type in group)
-            {
-                builder.AppendLine($"            case {type.TypeCode}:");
-            }
-
-            builder.AppendLine($"                return {group.Key};");
-        }
-
-        builder.AppendLine("            default:");
-        builder.AppendLine("                return TypeCode.Empty;");
         builder.AppendLine("        }");
         builder.AppendLine("    }");
         builder.AppendLine();

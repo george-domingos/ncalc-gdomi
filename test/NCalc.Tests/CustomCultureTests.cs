@@ -90,7 +90,7 @@ public class CustomCultureTests
 
             var e = new Expression("[a]<2.0", CultureInfo.InvariantCulture);
             e.Parameters["a"] = "1.7";
-            await Assert.That(e.Evaluate(CancellationToken.None)).IsEqualTo(true);
+            await Assert.That(e.Evaluate<bool>(CancellationToken.None)).IsTrue();
         }
         finally
         {
@@ -106,12 +106,10 @@ public class CustomCultureTests
             var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
             culture.NumberFormat.NumberDecimalSeparator = ",";
             Thread.CurrentThread.CurrentCulture = culture;
-            var context = new ExpressionContext(
-                ExpressionOptions.StringConcat,
-                CultureInfo.InvariantCulture);
-            var expr = new Expression("[a] + 2.5", context)
+            var expr = new Expression("[a] + 2.5",ExpressionOptions.StringConcat)
             {
-                Parameters = { ["a"] = 1.7 }
+                Parameters = { ["a"] = 1.7 },
+                CultureInfo = CultureInfo.InvariantCulture
             };
             await Assert.That(expr.Evaluate(CancellationToken.None)).IsEqualTo("1.72.5");
         }

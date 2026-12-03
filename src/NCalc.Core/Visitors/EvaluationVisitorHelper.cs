@@ -1,8 +1,4 @@
-using NCalc.Exceptions;
-using NCalc.Handlers;
 using NCalc.Helpers;
-using static NCalc.Helpers.EvaluationHelper;
-using static NCalc.Helpers.TypeHelper;
 
 namespace NCalc.Visitors;
 
@@ -12,77 +8,78 @@ internal static class EvaluationVisitorHelper
         BinaryExpressionType expressionType,
         object? left,
         object? right,
-        ExpressionContext context)
+        ExpressionEvaluationOptions options,
+        CultureInfo cultureInfo)
     {
         switch (expressionType)
         {
             case BinaryExpressionType.Div:
-                return Div(left, right, context);
+                return EvaluationHelper.Div(left, right, options, cultureInfo);
 
             case BinaryExpressionType.Equal:
-                return Compare(left, right, ComparisonType.Equal, context);
+                return BoxedValues.Box(Compare(left, right, ComparisonType.Equal, options, cultureInfo));
 
             case BinaryExpressionType.Greater:
-                return Compare(left, right, ComparisonType.Greater, context);
+                return BoxedValues.Box(Compare(left, right, ComparisonType.Greater, options, cultureInfo));
 
             case BinaryExpressionType.GreaterOrEqual:
-                return Compare(left, right, ComparisonType.GreaterOrEqual, context);
+                return BoxedValues.Box(Compare(left, right, ComparisonType.GreaterOrEqual, options, cultureInfo));
 
             case BinaryExpressionType.Lesser:
-                return Compare(left, right, ComparisonType.Lesser, context);
+                return BoxedValues.Box(Compare(left, right, ComparisonType.Lesser, options, cultureInfo));
 
             case BinaryExpressionType.LesserOrEqual:
-                return Compare(left, right, ComparisonType.LesserOrEqual, context);
+                return BoxedValues.Box(Compare(left, right, ComparisonType.LesserOrEqual, options, cultureInfo));
 
             case BinaryExpressionType.NotEqual:
-                return Compare(left, right, ComparisonType.NotEqual, context);
+                return BoxedValues.Box(Compare(left, right, ComparisonType.NotEqual, options, cultureInfo));
 
             case BinaryExpressionType.Minus:
-                return Minus(left, right, context);
+                return EvaluationHelper.Minus(left, right, options, cultureInfo);
 
             case BinaryExpressionType.Modulo:
-                return Modulo(left, right, context);
+                return EvaluationHelper.Modulo(left, right, options, cultureInfo);
 
             case BinaryExpressionType.Plus:
-                return Plus(left, right, context);
+                return EvaluationHelper.Plus(left, right, options, cultureInfo);
 
             case BinaryExpressionType.Times:
-                return Times(left, right, context);
+                return EvaluationHelper.Times(left, right, options, cultureInfo);
 
             case BinaryExpressionType.BitwiseAnd:
-                return Convert.ToUInt64(left, context.CultureInfo) &
-                       Convert.ToUInt64(right, context.CultureInfo);
+                return Convert.ToUInt64(left, cultureInfo) &
+                       Convert.ToUInt64(right, cultureInfo);
 
             case BinaryExpressionType.BitwiseOr:
-                return Convert.ToUInt64(left, context.CultureInfo) |
-                       Convert.ToUInt64(right, context.CultureInfo);
+                return Convert.ToUInt64(left, cultureInfo) |
+                       Convert.ToUInt64(right, cultureInfo);
 
             case BinaryExpressionType.BitwiseXOr:
-                return Convert.ToUInt64(left, context.CultureInfo) ^
-                       Convert.ToUInt64(right, context.CultureInfo);
+                return Convert.ToUInt64(left, cultureInfo) ^
+                       Convert.ToUInt64(right, cultureInfo);
 
             case BinaryExpressionType.LeftShift:
-                return Convert.ToUInt64(left, context.CultureInfo) <<
-                       Convert.ToInt32(right, context.CultureInfo);
+                return Convert.ToUInt64(left, cultureInfo) <<
+                       Convert.ToInt32(right, cultureInfo);
 
             case BinaryExpressionType.RightShift:
-                return Convert.ToUInt64(left, context.CultureInfo) >>
-                       Convert.ToInt32(right, context.CultureInfo);
+                return Convert.ToUInt64(left, cultureInfo) >>
+                       Convert.ToInt32(right, cultureInfo);
 
             case BinaryExpressionType.Exponentiation:
-                return MathHelper.Pow(left, right, context);
+                return MathHelper.Pow(left, right, options.Math, cultureInfo);
 
             case BinaryExpressionType.In:
-                return In(right, left, context);
+                return BoxedValues.Box(EvaluationHelper.In(right, left, options, cultureInfo));
 
             case BinaryExpressionType.NotIn:
-                return !In(right, left, context);
+                return BoxedValues.Box(!EvaluationHelper.In(right, left, options, cultureInfo));
 
             case BinaryExpressionType.Like:
-                return Like(left, right, context);
+                return BoxedValues.Box(LikeOperatorHelper.Like(left, right, options.StringComparer));
 
             case BinaryExpressionType.NotLike:
-                return !Like(left, right, context);
+                return BoxedValues.Box(!LikeOperatorHelper.Like(left, right, options.StringComparer));
 
             default:
                 return null;
@@ -93,17 +90,19 @@ internal static class EvaluationVisitorHelper
         object? a,
         object? b,
         ComparisonType comparisonType,
-        ExpressionContext context)
+        ExpressionEvaluationOptions options,
+        CultureInfo cultureInfo)
     {
-        if (HasNullOrTypeConflict(a, b, context.Options))
+        if (TypeHelper.HasNullOrTypeConflict(a, b, options.StrictTypeMatching))
             return comparisonType == ComparisonType.NotEqual;
 
-        if (comparisonType == ComparisonType.Equal && TryCompareEqualsRelaxed(a, b, context.GetStringComparer(), out var r))
-            return r;
-        if (comparisonType == ComparisonType.NotEqual && TryCompareEqualsRelaxed(a, b, context.GetStringComparer(), out r))
-            return !r;
+        if (comparisonType is ComparisonType.Equal or ComparisonType.NotEqual &&
+            TypeHelper.TryCompareEqualsRelaxed(a, b, options.StringComparer, out var equal))
+            return comparisonType == ComparisonType.Equal ? equal : !equal;
 
-        var result = CompareUsingMostPreciseType(a, b, context);
+        var result = a is string leftString && b is string rightString
+            ? CompareStrings(leftString, rightString, options.StringComparer)
+            : TypeHelper.CompareUsingMostPreciseType(a, b, options.StringComparer, cultureInfo);
 
         return comparisonType switch
         {
@@ -117,64 +116,21 @@ internal static class EvaluationVisitorHelper
         };
     }
 
-    internal static object? GetIdentifierValue(
-        Identifier identifier,
-        ExpressionContext context,
-        CancellationToken cancellationToken,
-        NCalc.Factories.IEvaluationVisitorFactory? evaluationVisitorFactory = null)
+    private static readonly Type CultureAwareComparerType = StringComparer.InvariantCulture.GetType();
+
+    // Same result as the string branch of TypeHelper.CompareUsingMostPreciseType, without its type checks.
+    // The framework comparers always report identical strings as equal, so those skip the comparison.
+    private static ComparisonResult CompareStrings(string left, string right, StringComparer stringComparer)
     {
-        var identifierName = identifier.Name;
+        if (string.Equals(left, right) &&
+            (stringComparer.GetType() == CultureAwareComparerType || TypeHelper.IsOrdinal(stringComparer)))
+            return ComparisonResult.Equal;
 
-        var parameterArgs = new ParameterEventArgs(identifier.Id, cancellationToken);
-
-        context.EvaluateParameterHandler?.Invoke(identifierName, parameterArgs);
-
-        if (parameterArgs.HasResult)
-            return parameterArgs.Result;
-
-        if (context.StaticParameters.TryGetValue(identifierName, out var parameter))
+        return stringComparer.Compare(left, right) switch
         {
-            if (parameter is Expression expression)
-            {
-                ShareParametersWithChildExpression(expression, context, evaluationVisitorFactory);
-
-                return expression;
-            }
-
-            return parameter;
-        }
-
-        if (context.DynamicParameters.TryGetValue(identifierName, out var dynamicParameter))
-            return dynamicParameter(new ParameterData(identifier.Id, context, cancellationToken));
-
-        if (identifierName.Equals("null", StringComparison.InvariantCultureIgnoreCase) &&
-            context.Options.HasFlag(ExpressionOptions.AllowNullParameter))
-        {
-            return null;
-        }
-
-        throw new NCalcParameterNotDefinedException(identifierName);
-    }
-
-    private static void ShareParametersWithChildExpression(
-        Expression expression,
-        ExpressionContext context,
-        NCalc.Factories.IEvaluationVisitorFactory? evaluationVisitorFactory)
-    {
-        foreach (var p in context.StaticParameters)
-            expression.Parameters[p.Key] = p.Value;
-
-        foreach (var p in context.DynamicParameters)
-            expression.DynamicParameters[p.Key] = p.Value;
-
-        expression.SetEvaluationVisitorFactory(evaluationVisitorFactory);
-
-        expression.EvaluateFunction += context.EvaluateFunctionHandler;
-        expression.EvaluateAsyncFunction += context.EvaluateAsyncFunctionHandler;
-
-        expression.EvaluateParameter += context.EvaluateParameterHandler;
-
-        expression.EvaluateBinary += context.EvaluateBinaryHandler;
-        expression.EvaluateBinaryAsync += context.EvaluateBinaryAsyncHandler;
+            < 0 => ComparisonResult.Less,
+            > 0 => ComparisonResult.Greater,
+            _ => ComparisonResult.Equal
+        };
     }
 }

@@ -1,7 +1,5 @@
-﻿using System.Numerics;
-using System.Reflection;
-using System.Text.RegularExpressions;
-using ExtendedNumerics;
+﻿using System.Reflection;
+using System.Runtime.CompilerServices;
 using NCalc.Exceptions;
 using NCalc.Helpers;
 using NCalc.LambdaCompilation.Reflection;
@@ -16,9 +14,8 @@ public sealed class LambdaExpressionVisitor : ILogicalExpressionVisitor<LinqExpr
 {
     private readonly IDictionary<string, object?>? _parameters;
     private readonly LinqExpression? _context;
-    private readonly ExpressionOptions _options;
-    private readonly bool _ordinalStringComparer;
-    private readonly bool _caseInsensitiveStringComparer;
+    private readonly ExpressionEvaluationOptions _options;
+    private readonly StringComparer _stringComparer;
     private readonly bool _ignoreCaseAtBuiltInFunctions;
     private readonly bool _checked;
 
@@ -28,27 +25,27 @@ public sealed class LambdaExpressionVisitor : ILogicalExpressionVisitor<LinqExpr
     private static readonly MethodInfo StringComparerCompareMethod =
         typeof(StringComparer).GetMethod("Compare", [typeof(string), typeof(string)])!;
 
-    private LambdaExpressionVisitor(ExpressionOptions options)
+    private LambdaExpressionVisitor(ExpressionEvaluationOptions options)
     {
         _options = options;
-        _ordinalStringComparer = _options.HasFlag(ExpressionOptions.OrdinalStringComparer);
-        _checked = _options.HasFlag(ExpressionOptions.OverflowProtection);
-        _caseInsensitiveStringComparer = _options.HasFlag(ExpressionOptions.CaseInsensitiveStringComparer);
-        _ignoreCaseAtBuiltInFunctions = _options.HasFlag(ExpressionOptions.IgnoreCaseAtBuiltInFunctions);
+        _stringComparer = _options.StringComparer;
+        _checked = _options.Math.OverflowProtection;
+        _ignoreCaseAtBuiltInFunctions = _options.IgnoreCaseAtBuiltInFunctions;
     }
 
-    public LambdaExpressionVisitor(IDictionary<string, object?> parameters, ExpressionOptions options) : this(options)
+    public LambdaExpressionVisitor(IDictionary<string, object?> parameters, ExpressionEvaluationOptions options) : this(options)
     {
         _parameters = parameters;
     }
 
-    public LambdaExpressionVisitor(LinqParameterExpression context, ExpressionOptions options) : this(options)
+    public LambdaExpressionVisitor(LinqParameterExpression context, ExpressionEvaluationOptions options) : this(options)
     {
         _context = context;
     }
 
     public LinqExpression Visit(TernaryExpression expression)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var conditional = expression.LeftExpression.Accept(this);
         var ifTrue = expression.MiddleExpression.Accept(this);
         var ifFalse = expression.RightExpression.Accept(this);
@@ -58,6 +55,7 @@ public sealed class LambdaExpressionVisitor : ILogicalExpressionVisitor<LinqExpr
 
     public LinqExpression Visit(BinaryExpression expression)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var left = expression.LeftExpression.Accept(this);
         var right = expression.RightExpression.Accept(this);
 
@@ -81,18 +79,42 @@ public sealed class LambdaExpressionVisitor : ILogicalExpressionVisitor<LinqExpr
             BinaryExpressionType.BitwiseXOr => LinqExpression.ExclusiveOr(left, right),
             BinaryExpressionType.LeftShift => LinqExpression.LeftShift(left, right),
             BinaryExpressionType.RightShift => LinqExpression.RightShift(left, right),
-            BinaryExpressionType.Exponentiation => LinqExpression.Power(left, right),
+            BinaryExpressionType.Exponentiation => ExponentiationOperator(left, right),
             BinaryExpressionType.Like => LikeOperator(left, right),
             BinaryExpressionType.NotLike => LinqExpression.Not(LikeOperator(left, right)),
             BinaryExpressionType.In => InOperator(left, right),
             BinaryExpressionType.NotIn => LinqExpression.Not(InOperator(left, right)),
+            BinaryExpressionType.Coalesce => Coalesce(left, right),
             BinaryExpressionType.Unknown => throw new ArgumentOutOfRangeException(),
             _ => throw new ArgumentOutOfRangeException()
         };
     }
 
+    private static System.Linq.Expressions.BinaryExpression Coalesce(LinqExpression left, LinqExpression right)
+    {
+        if (Nullable.GetUnderlyingType(left.Type) is { } underlyingType)
+        {
+            if (right.Type != underlyingType && right.Type != left.Type)
+                right = LinqExpression.Convert(right, underlyingType);
+
+            return LinqExpression.Coalesce(left, right);
+        }
+
+        if (!left.Type.IsValueType)
+        {
+            if (right.Type != left.Type)
+                right = LinqExpression.Convert(right, left.Type);
+
+            return LinqExpression.Coalesce(left, right);
+        }
+
+        throw new InvalidOperationException(
+            $"The coalesce operator cannot be applied to a non-nullable value of type '{left.Type}'.");
+    }
+
     public LinqExpression Visit(UnaryExpression expression)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var operand = expression.Expression.Accept(this);
 
         return expression.Type switch
@@ -112,6 +134,7 @@ public sealed class LambdaExpressionVisitor : ILogicalExpressionVisitor<LinqExpr
 
     public LinqExpression Visit(Function function)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var args = new LinqExpression[function.Parameters.Count];
         for (var i = 0; i < function.Parameters.Count; i++)
         {
@@ -134,52 +157,26 @@ public sealed class LambdaExpressionVisitor : ILogicalExpressionVisitor<LinqExpr
             // Exceptional handling
             case var s when string.Equals(s, "Max", comparisonType):
                 CheckArgumentsLengthForFunction(functionName, function.Parameters.Count, 2);
-                arg0 = LinqExpression.Convert(args[0], typeof(double));
-                arg1 = LinqExpression.Convert(args[1], typeof(double));
+                (arg0, arg1) = ConvertToFloatingPointType(args[0], args[1]);
                 return LinqExpression.Condition(LinqExpression.GreaterThan(arg0, arg1), arg0, arg1);
             case var s when string.Equals(s, "Min", comparisonType):
                 CheckArgumentsLengthForFunction(functionName, function.Parameters.Count, 2);
-                arg0 = LinqExpression.Convert(args[0], typeof(double));
-                arg1 = LinqExpression.Convert(args[1], typeof(double));
+                (arg0, arg1) = ConvertToFloatingPointType(args[0], args[1]);
                 return LinqExpression.Condition(LinqExpression.LessThan(arg0, arg1), arg0, arg1);
             case var s when string.Equals(s, "Pow", comparisonType):
                 CheckArgumentsLengthForFunction(functionName, function.Parameters.Count, 2);
+                return ExponentiationOperator(args[0], args[1]);
 
-                if (_options == ExpressionOptions.DecimalAsDefault)
-                {
-                    arg0 = LinqExpression.Convert(args[0], typeof(decimal));
-                    arg1 = LinqExpression.Convert(args[1], typeof(decimal));
-
-                    var @base = LinqExpression.Convert(arg0, typeof(BigDecimal));
-                    var exponent = LinqExpression.Convert(arg1, typeof(BigInteger));
-
-                    var methodInfo = typeof(BigDecimal).GetMethod("Pow", [typeof(BigDecimal), typeof(BigInteger)]);
-                    if (methodInfo != null)
-                    {
-                        var result = LinqExpression.Call(methodInfo, @base, exponent);
-                        return LinqExpression.Convert(result, typeof(decimal));
-                    }
-                }
-
-                arg0 = LinqExpression.Convert(args[0], typeof(double));
-                arg1 = LinqExpression.Convert(args[1], typeof(double));
-
-                return LinqExpression.Power(arg0, arg1);
             case var s when string.Equals(s, "Round", comparisonType):
                 CheckArgumentsLengthForFunction(functionName, function.Parameters.Count, 2);
 
-                if (_options == ExpressionOptions.DecimalAsDefault)
-                    arg0 = LinqExpression.Convert(args[0], typeof(decimal));
-                else
-                    arg0 = LinqExpression.Convert(args[0], typeof(double));
-
+                var roundDecimal = args[0].Type == typeof(decimal);
+                arg0 = LinqExpression.Convert(args[0], roundDecimal ? typeof(decimal) : typeof(double));
                 arg1 = LinqExpression.Convert(args[1], typeof(int));
 
-                var rounding = (_options & ExpressionOptions.RoundAwayFromZero) == ExpressionOptions.RoundAwayFromZero
-                    ? MidpointRounding.AwayFromZero
-                    : MidpointRounding.ToEven;
-                return LinqExpression.Call(MathFunctionHelper.Functions["Round"].First().MethodInfo, arg0, arg1,
-                    LinqExpression.Constant(rounding));
+                var rounding = _options.Math.MidpointRounding;
+                var roundMethod = MathFunctionHelper.Functions["Round"].First(_ => _.DecimalSupport == roundDecimal).MethodInfo;
+                return LinqExpression.Call(roundMethod, arg0, arg1, LinqExpression.Constant(rounding));
             case var s when string.Equals(s, "if", comparisonType):
                 var numberTypePriority = new[] { typeof(double), typeof(float), typeof(long), typeof(int), typeof(short) };
                 var index1 = Array.IndexOf(numberTypePriority, args[1].Type);
@@ -200,6 +197,23 @@ public sealed class LambdaExpressionVisitor : ILogicalExpressionVisitor<LinqExpr
                     LinqExpression.Convert(args[0], typeof(object)));
                 return LinqExpression.GreaterThanOrEqual(r, LinqExpression.Constant(0));
 
+            case var s when string.Equals(s, "isNull", comparisonType):
+                CheckArgumentsLengthForFunction(functionName, function.Parameters.Count, 1);
+                return IsNull(args[0]);
+
+            case var s when string.Equals(s, "isNullOrEmpty", comparisonType):
+                CheckArgumentsLengthForFunction(functionName, function.Parameters.Count, 1);
+                var isNull = IsNull(args[0]);
+                var isEmpty = IsEmptyString(args[0]);
+                return LinqExpression.OrElse(isNull, isEmpty);
+
+            case var s when string.Equals(s, "EscapeLike", comparisonType):
+                CheckArgumentsLengthForFunction(functionName, function.Parameters.Count, 1);
+                var escapeLikeMethod = typeof(LikeOperatorHelper).GetMethod(
+                    nameof(LikeOperatorHelper.EscapeLike),
+                    [typeof(string)])!;
+                return LinqExpression.Call(escapeLikeMethod, LinqExpression.Convert(args[0], typeof(string)));
+
             default:
                 // Regular handling
                 var kvp = MathFunctionHelper.Functions
@@ -210,7 +224,7 @@ public sealed class LambdaExpressionVisitor : ILogicalExpressionVisitor<LinqExpr
                     MathMethodInfo func;
                     var f = kvp.Value;
 
-                    if (_options == ExpressionOptions.DecimalAsDefault && f.Any(_ => _.DecimalSupport))
+                    if (args.Any(_ => _.Type == typeof(decimal)) && f.Any(_ => _.DecimalSupport))
                         func = f.First(_ => _.DecimalSupport);
                     else
                         func = f.First(_ => !_.DecimalSupport);
@@ -229,10 +243,41 @@ public sealed class LambdaExpressionVisitor : ILogicalExpressionVisitor<LinqExpr
                 throw new MissingMethodException($"method not found: {functionName}");
         }
 
+        // A decimal argument keeps the comparison in decimal so its digits survive; anything else compares as double.
+        static (Linq.UnaryExpression, Linq.UnaryExpression) ConvertToFloatingPointType(LinqExpression a, LinqExpression b)
+        {
+            var type = a.Type == typeof(decimal) || b.Type == typeof(decimal) ? typeof(decimal) : typeof(double);
+            return (LinqExpression.Convert(a, type), LinqExpression.Convert(b, type));
+        }
+
         static void CheckArgumentsLengthForFunction(string funcStr, int argsNum, int argsNeed)
         {
             if (argsNum != argsNeed)
                 throw new ArgumentException($"{funcStr} takes exactly {argsNeed} argument");
+        }
+
+        static LinqExpression IsNull(LinqExpression argument)
+        {
+            return argument.Type.IsValueType && Nullable.GetUnderlyingType(argument.Type) == null
+                ? LinqExpression.Constant(false)
+                : LinqExpression.Equal(argument, LinqExpression.Constant(null, argument.Type));
+        }
+
+        static LinqExpression IsEmptyString(LinqExpression argument)
+        {
+            if (argument.Type == typeof(string))
+                return LinqExpression.Equal(argument, LinqExpression.Constant(string.Empty));
+
+            if (!argument.Type.IsValueType && argument.Type.IsAssignableFrom(typeof(string)))
+            {
+                return LinqExpression.AndAlso(
+                    LinqExpression.TypeIs(argument, typeof(string)),
+                    LinqExpression.Equal(
+                        LinqExpression.Convert(argument, typeof(string)),
+                        LinqExpression.Constant(string.Empty)));
+            }
+
+            return LinqExpression.Constant(false);
         }
     }
 
@@ -253,6 +298,7 @@ public sealed class LambdaExpressionVisitor : ILogicalExpressionVisitor<LinqExpr
 
     public LinqExpression Visit(LogicalExpressionList list)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var newList = LinqExpression.New(typeof(List<object>));
         return LinqExpression.ListInit(newList,
             list.Select(e => LinqExpression.Convert(e.Accept(this), typeof(object)))
@@ -312,7 +358,7 @@ public sealed class LambdaExpressionVisitor : ILogicalExpressionVisitor<LinqExpr
         left = LinqUtils.UnwrapNullable(left);
         right = LinqUtils.UnwrapNullable(right);
 
-        if (_options.HasFlag(ExpressionOptions.AllowBooleanCalculation))
+        if (_options.Math.AllowBooleanCalculation)
         {
             if (left.Type == typeof(bool))
             {
@@ -342,16 +388,7 @@ public sealed class LambdaExpressionVisitor : ILogicalExpressionVisitor<LinqExpr
         if (typeof(string) != left.Type && typeof(string) != right.Type)
             return action(left, right);
 
-        LinqExpression comparer;
-        if (_caseInsensitiveStringComparer)
-        {
-            if (_ordinalStringComparer)
-                comparer = LinqExpression.Constant(StringComparer.OrdinalIgnoreCase);
-            else
-                comparer = LinqExpression.Constant(StringComparer.CurrentCultureIgnoreCase);
-        }
-        else
-            comparer = LinqExpression.Constant(StringComparer.Ordinal);
+        LinqExpression comparer = LinqExpression.Constant(_stringComparer);
 
         switch (expressionType)
         {
@@ -401,14 +438,7 @@ public sealed class LambdaExpressionVisitor : ILogicalExpressionVisitor<LinqExpr
 
         if (isString)
         {
-            LinqExpression comparer =
-                _caseInsensitiveStringComparer
-                    ? (_ordinalStringComparer
-                        ? LinqExpression.Constant(StringComparer.OrdinalIgnoreCase)
-                        : LinqExpression.Constant(StringComparer.CurrentCultureIgnoreCase))
-                    : (_ordinalStringComparer
-                        ? LinqExpression.Constant(StringComparer.Ordinal)
-                        : LinqExpression.Constant(StringComparer.CurrentCulture));
+            LinqExpression comparer = LinqExpression.Constant(_stringComparer);
 
             return LinqExpression.Call(
                 null, containsMi, source, LinqExpression.Convert(left, typeof(string)), comparer);
@@ -425,23 +455,14 @@ public sealed class LambdaExpressionVisitor : ILogicalExpressionVisitor<LinqExpr
         var leftObj = LinqExpression.Convert(leftValue, typeof(string));
         var rightObj = LinqExpression.Convert(rightValue, typeof(string));
 
-        var objToString = typeof(object).GetMethod(nameof(object.ToString))!;
-        var leftStr = LinqExpression.Call(leftObj, objToString);
-        var rightStr = LinqExpression.Call(rightObj, objToString);
-
-        var miRegexEscape = typeof(Regex).GetMethod(nameof(Regex.Escape), new[] { typeof(string) })!;
-        var miStringReplace = typeof(string).GetMethod(nameof(string.Replace), new[] { typeof(string), typeof(string) })!;
-
-        var escaped = LinqExpression.Call(null, miRegexEscape, rightStr);
-        var withStar = LinqExpression.Call(escaped, miStringReplace, LinqExpression.Constant("%"), LinqExpression.Constant(".*"));
-        var withUnderscore = LinqExpression.Call(withStar, miStringReplace, LinqExpression.Constant("_"), LinqExpression.Constant("."));
-
-        var miConcat = typeof(string).GetMethod(nameof(string.Concat), new[] { typeof(string), typeof(string), typeof(string) })!;
-        var pattern = LinqExpression.Call(miConcat, LinqExpression.Constant("^"), withUnderscore, LinqExpression.Constant("$")); // "^" + pattern + "$"
-
-        var miIsMatch = typeof(Regex).GetMethod(nameof(Regex.IsMatch), new[] { typeof(string), typeof(string), typeof(RegexOptions) })!;
-        var options = LinqExpression.Constant(_options.HasFlag(ExpressionOptions.CaseInsensitiveStringComparer) ? RegexOptions.IgnoreCase : RegexOptions.None);
-        var callIsMatch = LinqExpression.Call(null, miIsMatch, leftStr, pattern, options);
+        var likeMethod = typeof(LikeOperatorHelper).GetMethod(
+            nameof(LikeOperatorHelper.Like),
+            [typeof(string), typeof(string), typeof(StringComparer)])!;
+        var callIsMatch = LinqExpression.Call(
+            likeMethod,
+            leftObj,
+            rightObj,
+            LinqExpression.Constant(_options.StringComparer));
 
         // if either side is null should be false
         var leftNull = LinqExpression.Equal(leftObj, LinqExpression.Constant(null));
@@ -449,5 +470,26 @@ public sealed class LambdaExpressionVisitor : ILogicalExpressionVisitor<LinqExpr
         var anyNull = LinqExpression.OrElse(leftNull, rightNull);
 
         return LinqExpression.Condition(anyNull, LinqExpression.Constant(false), callIsMatch);
+    }
+
+    public static LinqExpression ExponentiationOperator(LinqExpression left, LinqExpression right)
+    {
+        Linq.UnaryExpression arg0;
+        Linq.UnaryExpression arg1;
+
+        if (left.Type == typeof(decimal))
+        {
+            arg0 = LinqExpression.Convert(left, typeof(decimal));
+            arg1 = LinqExpression.Convert(right, typeof(decimal));
+
+            var methodInfo = typeof(MathHelper).GetMethod(nameof(MathHelper.Pow), [typeof(decimal), typeof(decimal)]);
+            if (methodInfo != null)
+                return LinqExpression.Call(methodInfo, arg0, arg1);
+        }
+
+        arg0 = LinqExpression.Convert(left, typeof(double));
+        arg1 = LinqExpression.Convert(right, typeof(double));
+
+        return LinqExpression.Power(arg0, arg1);
     }
 }

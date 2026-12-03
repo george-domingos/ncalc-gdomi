@@ -2,7 +2,7 @@
 
 ## Built-in Functions
 
-The framework includes a set of already implemented functions.
+The framework includes a set of already math implemented functions.
 
 | Name		         | Description	                                                                                                                                                                                                     | Usage	               | Result |
 |----------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------|--------|
@@ -21,7 +21,7 @@ The framework includes a set of already implemented functions.
 | Max		          | Returns the larger of two specified numbers.	                                                                                                                                                                    | Max(1, 2)	           | 2      |
 | Min		          | Returns the smaller of two numbers.	                                                                                                                                                                             | Min(1, 2)	           | 1      |
 | Pow		          | Returns a specified number raised to the specified power.	                                                                                                                                                       | Pow(3, 2)	           | 9d     |
-| Round		        | Rounds a value to the nearest integer or specified number of decimal places. The mid number behaviour can be changed by using ExpressionOptions.RoundAwayFromZero during construction of the Expression object.	 | Round(3.222, 2)	     | 3.22d  |
+| Round		        | Rounds a value to the nearest integer or specified number of decimal places. The midpoint behavior can be changed with `ExpressionEvaluationOptions.Math.MidpointRounding`.	 | Round(3.222, 2)	     | 3.22d  |
 | Sign		         | Returns a value indicating the sign of a number.	                                                                                                                                                                | Sign(-10)	           | -1     |
 | Sin		          | Returns the sine of the specified angle.	                                                                                                                                                                        | Sin(0)	              | 0d     |
 | Sqrt		         | Returns the square root of a specified number.	                                                                                                                                                                  | Sqrt(4)	             | 2d     |
@@ -30,21 +30,37 @@ The framework includes a set of already implemented functions.
 
 It also includes other general purpose ones.
 
-| Name		 | Description	                                                                                      | Usage	                                            | Result                                                                         |
-|--------|---------------------------------------------------------------------------------------------------|---------------------------------------------------|--------------------------------------------------------------------------------|
-| in	    | Returns whether an element is in a set of values.	                                                | in(1 + 1, 1, 2, 3)	                               | true                                                                           |
-| if	    | Returns a value based on a condition.	                                                            | if(3 % 2 = 1, 'value is true', 'value is false')	 | 'value is true'                                                                |
-| ifs    | Returns a value based on evaluating a number of conditions, returning a default if none are true. | ifs(foo > 50, "bar", foo > 75, "baz", "quux")     | if foo is between 50 and 75 "bar", foo greater than 75 "baz", otherwise "quux" |  
+| Name		     | Description	                                                                                      | Usage	                                            | Result                                                                         |
+|------------|---------------------------------------------------------------------------------------------------|---------------------------------------------------|--------------------------------------------------------------------------------|
+| in	        | Returns whether an element is in a set of values.	                                                | in(1 + 1, 1, 2, 3)	                               | true                                                                           |
+| if	        | Returns a value based on a condition.	                                                            | if(3 % 2 = 1, 'value is true', 'value is false')	 | 'value is true'                                                                |
+| ifs        | Returns a value based on evaluating a number of conditions, returning a default if none are true. | ifs(foo > 50, "bar", foo > 75, "baz", "quux")     | if foo is between 50 and 75 "bar", foo greater than 75 "baz", otherwise "quux" |  
+| isNull     | Returns whether a value is null.                                                                 | isNull(foo)                                       | true or false                                                                  |
+| isNullOrEmpty | Returns whether a value is null or an empty string.                                           | isNullOrEmpty(foo)                                | true or false                                                                  |
+| escapeLike | Escapes `%`, `_`, and `\` so a value is matched literally in a `LIKE` pattern.              | escapeLike('100%')                                | '100\%'                                                                        |
 
-By default, the comma is used as argument separator, but you can change it using <xref:NCalc.Parser.LogicalExpressionArgumentSeparator>. You can specify multiple separators.
+By default, the comma is used as argument separator, but you can change it using <xref:NCalc.Parser.ArgumentSeparator>.
+You can specify multiple separators.
 
-If <xref:NCalc.ExpressionOptions.DecimalAsDefault> is used all functions will cast the arguments to <xref:System.Decimal>.
+```csharp
+var configuration = new ExpressionConfiguration
+{
+    Parsing = new LogicalExpressionParserOptions
+    {
+        ArgumentSeparator = ArgumentSeparator.Comma | ArgumentSeparator.Semicolon
+    }
+};
+```
+
+Configure <xref:NCalc.Helpers.MathOptions.FloatingPointNumberType> and
+<xref:NCalc.Helpers.MathOptions.IntegerNumberType> to control how math functions coerce string numbers. The
+floating-point option also selects decimal precision for the applicable math functions.
 
 ## Custom Functions
 Custom functions are created using the <xref:NCalc.Handlers.ExpressionFunction> delegate. The argument list is exposed as <xref:NCalc.Handlers.FunctionEventArgs>, which lets you evaluate parameters lazily when needed.
 ```csharp
 expression.Functions["SecretOperation"] = args => {
-    return (int)args[0].Evaluate() + (int)args[1].Evaluate();
+    return (int)args.Evaluate(0) + (int)args.Evaluate(1);
 };
 
 ```
@@ -55,7 +71,7 @@ You can also use event handlers to handle functions.
 expression.EvaluateFunction += delegate(string name, FunctionEventArgs args)
 {
     if (name == "SecretOperation")
-        args.Result = (int)args.Parameters.Evaluate(0) + (int)args.Parameters.Evaluate(1);
+        args.Result = (int)args.Evaluate(0) + (int)args.Evaluate(1);
 };
 ```
 

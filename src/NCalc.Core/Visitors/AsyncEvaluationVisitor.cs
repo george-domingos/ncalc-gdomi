@@ -1,28 +1,36 @@
+using System.Runtime.CompilerServices;
+using NCalc.Factories;
 using NCalc.Handlers;
 using NCalc.Helpers;
+using NCalc.Exceptions;
 using static NCalc.Helpers.EvaluationHelper;
 
 namespace NCalc.Visitors;
 
 /// <summary>
-/// Class responsible to asynchronous evaluating <see cref="LogicalExpression"/> objects into CLR objects.
+/// Class responsible to asynchronous evaluating <see cref="LogicalExpression"/>.
 /// </summary>
-/// <param name="context">Contextual parameters of the <see cref="LogicalExpression"/>, like custom functions and parameters.</param>
-public class AsyncEvaluationVisitor(ExpressionContext context, CancellationToken cancellationToken = default, NCalc.Factories.IEvaluationVisitorFactory? evaluationVisitorFactory = null) : ILogicalExpressionVisitor<Task<object?>>
+public class AsyncEvaluationVisitor(
+    ExpressionContext context,
+    ExpressionEvaluationOptions options,
+    CultureInfo cultureInfo,
+    IEvaluationVisitorFactory? evaluationVisitorFactory = null,
+    CancellationToken cancellationToken = default) : ILogicalExpressionVisitor<Task<object?>>
 {
     protected CancellationToken CancellationToken { get; } = cancellationToken;
-    protected NCalc.Factories.IEvaluationVisitorFactory? EvaluationVisitorFactory { get; } = evaluationVisitorFactory;
+    protected IEvaluationVisitorFactory? EvaluationVisitorFactory { get; } = evaluationVisitorFactory;
 
     protected EvaluationVisitor CreateEvaluationVisitor()
     {
-        return EvaluationVisitorFactory?.CreateEvaluationVisitor(context, CancellationToken)
-               ?? new EvaluationVisitor(context, CancellationToken);
+        return EvaluationVisitorFactory?.CreateEvaluationVisitor(context, options, cultureInfo, CancellationToken)
+               ?? new EvaluationVisitor(context, options, cultureInfo, cancellationToken: CancellationToken);
     }
 
     public virtual async Task<object?> Visit(TernaryExpression expression)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         // Evaluates the left expression and saves the value
-        var left = Convert.ToBoolean(await expression.LeftExpression.Accept(this), context.CultureInfo);
+        var left = Convert.ToBoolean(await expression.LeftExpression.Accept(this), cultureInfo);
 
         if (left)
         {
@@ -34,61 +42,131 @@ public class AsyncEvaluationVisitor(ExpressionContext context, CancellationToken
 
     public virtual async Task<object?> Visit(BinaryExpression expression)
     {
-        var binaryEventArgs = new BinaryEventArgs(expression, CreateEvaluationVisitor(), this, CancellationToken);
-        await OnEvaluateBinaryAsync(binaryEventArgs);
+		RuntimeHelpers.EnsureSufficientExecutionStack();
 
-        if (binaryEventArgs.HasResult)
-            return binaryEventArgs.Result;
-
-        if (expression.Type == BinaryExpressionType.And)
+        if (context.EvaluateBinaryHandler != null ||
+            context.EvaluateBinaryAsyncHandler != null ||
+            GetType() != typeof(AsyncEvaluationVisitor))
         {
-            return Convert.ToBoolean(await binaryEventArgs.LeftValueAsync(), context.CultureInfo) &&
-                   Convert.ToBoolean(await binaryEventArgs.RightValueAsync(), context.CultureInfo);
+            var binaryEventArgs = new BinaryEventArgs(expression, CreateEvaluationVisitor(), this, CancellationToken);
+            await OnEvaluateBinaryAsync(binaryEventArgs);
+
+            if (binaryEventArgs.HasResult)
+                return binaryEventArgs.Result;
+
+            return await EvaluateBinaryCoreAsync(expression.Type, binaryEventArgs);
         }
 
-        if (expression.Type == BinaryExpressionType.Or)
+        return await EvaluateBinaryCoreAsync(expression.Type, expression.LeftExpression, expression.RightExpression);
+    }
+
+    private async Task<object?> EvaluateBinaryCoreAsync(BinaryExpressionType type, BinaryEventArgs args)
+    {
+        return type switch
         {
-            return Convert.ToBoolean(await binaryEventArgs.LeftValueAsync(), context.CultureInfo) || Convert.ToBoolean(await binaryEventArgs.RightValueAsync(), context.CultureInfo);
+            BinaryExpressionType.And => BoxedValues.Box(Convert.ToBoolean(await args.LeftValueAsync(), cultureInfo) && Convert.ToBoolean(await args.RightValueAsync(), cultureInfo)),
+            BinaryExpressionType.Or => BoxedValues.Box(Convert.ToBoolean(await args.LeftValueAsync(), cultureInfo) || Convert.ToBoolean(await args.RightValueAsync(), cultureInfo)),
+            BinaryExpressionType.Coalesce => await args.LeftValueAsync() ?? await args.RightValueAsync(),
+                _ => await EvaluateStandardBinaryAsync(type, args)
+        };
+    }
+
+    private async Task<object?> EvaluateBinaryCoreAsync(BinaryExpressionType type, LogicalExpression left, LogicalExpression right)
+    {
+        return type switch
+        {
+            BinaryExpressionType.And => BoxedValues.Box(Convert.ToBoolean(await left.Accept(this), cultureInfo) && Convert.ToBoolean(await right.Accept(this), cultureInfo)),
+            BinaryExpressionType.Or => BoxedValues.Box(Convert.ToBoolean(await left.Accept(this), cultureInfo) || Convert.ToBoolean(await right.Accept(this), cultureInfo)),
+            BinaryExpressionType.Coalesce => await left.Accept(this) ?? await right.Accept(this),
+                _ => await EvaluateStandardBinaryAsync(type, left, right)
+        };
+    }
+
+    private async Task<object?> EvaluateStandardBinaryAsync(BinaryExpressionType type, BinaryEventArgs args)
+    {
+        if (options.ConcurrentAsyncEvaluation)
+        {
+            var leftTask = args.LeftValueAsync();
+            var rightTask = args.RightValueAsync();
+            await Task.WhenAll(leftTask, rightTask);
+            return EvaluationVisitorHelper.EvaluateBinary(type, leftTask.Result, rightTask.Result, options, cultureInfo);
         }
 
-        var left = await binaryEventArgs.LeftValueAsync();
-        var right = await binaryEventArgs.RightValueAsync();
+        var leftValue = await args.LeftValueAsync();
+        var rightValue = await args.RightValueAsync();
+        return EvaluationVisitorHelper.EvaluateBinary(type, leftValue, rightValue, options, cultureInfo);
+    }
 
-        return EvaluationVisitorHelper.EvaluateBinary(expression.Type, left, right, context);
+    private async Task<object?> EvaluateStandardBinaryAsync(BinaryExpressionType type, LogicalExpression left, LogicalExpression right)
+    {
+        if (options.ConcurrentAsyncEvaluation)
+        {
+            var leftTask = left.Accept(this);
+            var rightTask = right.Accept(this);
+            await Task.WhenAll(leftTask, rightTask);
+            return EvaluationVisitorHelper.EvaluateBinary(type, leftTask.Result, rightTask.Result, options, cultureInfo);
+        }
+
+        var leftValue = await left.Accept(this);
+        var rightValue = await right.Accept(this);
+        return EvaluationVisitorHelper.EvaluateBinary(type, leftValue, rightValue, options, cultureInfo);
     }
 
     public virtual async Task<object?> Visit(UnaryExpression expression)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         // Recursively evaluates the underlying expression
         var result = await expression.Expression.Accept(this);
 
-        return Unary(expression, result, context);
+        return Unary(expression, result, options, cultureInfo);
     }
 
     public virtual async Task<object?> Visit(Function function)
     {
-        // Don't call parameters right now, instead let the function do it as needed.
-        // Some parameters shouldn't be called, for instance, in a if(), the "not" value might be a division by zero
-        // Evaluating every value could produce unexpected behaviour
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+
         var functionName = function.Identifier.Name;
-        var syncEvaluationVisitor = CreateEvaluationVisitor();
+        var hasHandler = context.EvaluateFunctionHandler != null ||
+                         context.EvaluateAsyncFunctionHandler != null ||
+                         GetType() != typeof(AsyncEvaluationVisitor);
+
+        ExpressionFunction? expressionFunction = null;
+        AsyncExpressionFunction? asyncExpressionFunction = null;
+
+        if (!hasHandler)
+        {
+            context.TryGetFunction(functionName, out expressionFunction);
+            context.TryGetAsyncFunction(functionName, out asyncExpressionFunction);
+        }
+
+        var syncVisitor = (hasHandler || expressionFunction != null || asyncExpressionFunction != null)
+            ? CreateEvaluationVisitor() : null;
+
         var functionArgs = new FunctionEventArgs(
             function.Identifier.Id,
             function.Parameters,
             context,
-            syncEvaluationVisitor,
+            options,
+            cultureInfo,
+            syncVisitor,
             this,
             CancellationToken);
 
-        await OnEvaluateFunctionAsync(functionName, functionArgs);
+        if (hasHandler)
+        {
+            await OnEvaluateFunctionAsync(functionName, functionArgs);
 
-        if (functionArgs.HasResult)
-            return functionArgs.Result;
+            if (functionArgs.HasResult)
+                return functionArgs.Result;
 
-        if (context.Functions.TryGetValue(functionName, out var expressionFunction))
+            context.TryGetFunction(functionName, out expressionFunction);
+            context.TryGetAsyncFunction(functionName, out asyncExpressionFunction);
+        }
+
+        if (expressionFunction != null)
             return expressionFunction(functionArgs);
 
-        if (context.AsyncFunctions.TryGetValue(functionName, out var asyncExpressionFunction))
+        if (asyncExpressionFunction != null)
             return await asyncExpressionFunction(functionArgs);
 
         return await BuiltInFunctionHelper.EvaluateAsync(functionName, functionArgs);
@@ -96,7 +174,7 @@ public class AsyncEvaluationVisitor(ExpressionContext context, CancellationToken
 
     public virtual async Task<object?> Visit(Identifier identifier)
     {
-        var value = EvaluationVisitorHelper.GetIdentifierValue(identifier, context, CancellationToken, EvaluationVisitorFactory);
+        var value = await GetIdentifierValueAsync(identifier);
 
         return value is Expression expression
             ? await expression.EvaluateAsync(CancellationToken)
@@ -107,7 +185,11 @@ public class AsyncEvaluationVisitor(ExpressionContext context, CancellationToken
 
     public virtual async Task<object?> Visit(LogicalExpressionList list)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         if (list.Count == 0) return Array.Empty<object?>();
+
+        if (options.ConcurrentAsyncEvaluation)
+            return await Task.WhenAll(list.Select(EvaluateAsync));
 
         var listCount = list.Count;
         var result = new object?[listCount];
@@ -118,11 +200,6 @@ public class AsyncEvaluationVisitor(ExpressionContext context, CancellationToken
         }
 
         return result;
-    }
-
-    protected bool Compare(object? a, object? b, ComparisonType comparisonType)
-    {
-        return EvaluationVisitorHelper.Compare(a, b, comparisonType, context);
     }
 
     protected Task OnEvaluateFunctionAsync(string name, FunctionEventArgs args)
@@ -145,5 +222,56 @@ public class AsyncEvaluationVisitor(ExpressionContext context, CancellationToken
     protected Task<object?> EvaluateAsync(LogicalExpression expression)
     {
         return expression.Accept(this);
+    }
+
+    private async Task<object?> GetIdentifierValueAsync(Identifier identifier)
+    {
+        var identifierName = identifier.Name;
+
+        if (context.EvaluateParameterHandler != null || context.EvaluateAsyncParameterHandler != null)
+        {
+            var parameterArgs = new ParameterEventArgs(identifier.Id, CancellationToken);
+            context.EvaluateParameterHandler?.Invoke(identifierName, parameterArgs);
+
+            if (!parameterArgs.HasResult)
+                await (context.EvaluateAsyncParameterHandler?.Invoke(identifierName, parameterArgs) ?? Task.CompletedTask);
+
+            if (parameterArgs.HasResult)
+                return parameterArgs.Result;
+        }
+
+        if (context.TryGetParameter(identifierName, out var parameter))
+        {
+            if (parameter is Expression expression)
+                return await EvaluateChildExpressionAsync(expression);
+
+            return parameter;
+        }
+
+        if (context.TryGetDynamicParameter(identifierName, out var dynamicParameter))
+            return dynamicParameter(new ParameterData(identifier.Id, context, CancellationToken));
+
+        if (context.TryGetAsyncParameter(identifierName, out var asyncParameter))
+            return await asyncParameter(new ParameterData(identifier.Id, context, CancellationToken));
+
+        if (identifierName.Equals("null", StringComparison.InvariantCultureIgnoreCase) &&
+            options.AllowNullParameter)
+        {
+            return null;
+        }
+
+        throw new NCalcParameterNotDefinedException(identifierName);
+    }
+
+    private async Task<object?> EvaluateChildExpressionAsync(Expression expression)
+    {
+        var childContext = expression.Context;
+        context.ShareParametersWith(childContext);
+        expression.SetEvaluationVisitorFactory(EvaluationVisitorFactory);
+
+        using (childContext.AttachHandlersFrom(context))
+        {
+            return await expression.EvaluateAsync(CancellationToken);
+        }
     }
 }

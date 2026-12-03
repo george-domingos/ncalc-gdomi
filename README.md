@@ -4,12 +4,13 @@
 [![Coverage](https://img.shields.io/codecov/c/github/ncalc/ncalc.svg)](https://codecov.io/gh/ncalc/ncalc)
 [![NuGet](https://img.shields.io/nuget/v/NCalcSync.signed.svg?label=nuget&color=004880)](https://nuget.org/packages/NCalcSync.signed)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/NCalcSync.svg?color=004880)](https://nuget.org/packages/NCalcSync.signed)
-[![Discord](https://img.shields.io/discord/1237181265426387005?color=5b62ef&label=discord)](https://discord.gg/TeJkmXbqFk)
 
 NCalc is a fast, lightweight expression evaluator for .NET. It parses and evaluates mathematical and logical expressions
 with literals, operators, parameters, built-in functions, and custom functions.
 
 NCalc targets modern .NET, .NET Standard 2.0, and .NET Framework 4.8.
+
+Want to try it first? Open the [NCalc playground](https://ncalc.github.io/ncalc/playground.html) and run expressions directly in your browser powered by Blazor WASM.
 
 ## Documentation
 
@@ -121,13 +122,3 @@ Using NCalc? Create a PR and add your project here!
 
 NCalc uses [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning). Each library build can be traced
 back to the original git commit. Read more in the [release documentation](https://ncalc.github.io/ncalc/articles/project/new_release.html).
-
-## Star History
-
-<a href="https://star-history.com/#ncalc/ncalc&Date">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=ncalc/ncalc&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=ncalc/ncalc&type=Date" />
-   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=ncalc/ncalc&type=Date" />
- </picture>
-</a>

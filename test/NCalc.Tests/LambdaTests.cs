@@ -1,6 +1,7 @@
 ﻿#if NET8_0_OR_GREATER
 #nullable enable
 using NCalc.LambdaCompilation;
+using NCalc.Tests.Attributes;
 using System.Threading.Tasks;
 
 // ReSharper disable MemberCanBeProtected.Local
@@ -13,7 +14,7 @@ namespace NCalc.Tests;
 [SuppressMessage("ReSharper", "InconsistentNaming", Justification = "Style")]
 [SuppressMessage("ReSharper", "UnusedAutoPropertyAccessor.Local", Justification = "Reflection")]
 [Property("Category", "Lambdas")]
-
+[SkipInNativeAot]
 public class LambdaTests
 {
     private class Context
@@ -169,6 +170,27 @@ public class LambdaTests
     }
 
     [Test]
+    public async Task ShouldHandleCoalesceOperator()
+    {
+        var referenceExpression = new Expression("[FieldB] ?? 'fallback'");
+        var nullableExpression = new Expression("[FieldE] ?? 42");
+        var parameterExpression = new Expression("[value] ?? 'fallback'")
+        {
+            Parameters = { ["value"] = null }
+        };
+
+        var referenceLambda = referenceExpression.ToLambda<Context, string>(CancellationToken.None);
+        var nullableLambda = nullableExpression.ToLambda<Context, int>(CancellationToken.None);
+        var parameterLambda = parameterExpression.ToLambda<string>(CancellationToken.None);
+
+        await Assert.That(referenceLambda(new Context())).IsEqualTo("fallback");
+        await Assert.That(referenceLambda(new Context { FieldB = "value" })).IsEqualTo("value");
+        await Assert.That(nullableLambda(new Context())).IsEqualTo(42);
+        await Assert.That(nullableLambda(new Context { FieldE = 7 })).IsEqualTo(7);
+        await Assert.That(parameterLambda()).IsEqualTo("fallback");
+    }
+
+    [Test]
     public async Task ShouldHandleOverloadingSameParamCount()
     {
         var expression = new Expression("Test('Hello', ' world!')");
@@ -308,6 +330,19 @@ public class LambdaTests
         var expression = new Expression(input);
         var sut = expression.ToLambda<bool>(CancellationToken.None);
         await Assert.That(sut()).IsTrue();
+    }
+
+    [Test]
+    public async Task ShouldHandleNullCheckBuiltInFunctions()
+    {
+        var isNull = new Expression("isNull([FieldB])").ToLambda<Context, bool>(CancellationToken.None);
+        var isNullOrEmpty = new Expression("isNullOrEmpty([FieldB])")
+            .ToLambda<Context, bool>(CancellationToken.None);
+
+        await Assert.That(isNull(new Context())).IsTrue();
+        await Assert.That(isNullOrEmpty(new Context())).IsTrue();
+        await Assert.That(isNullOrEmpty(new Context { FieldB = string.Empty })).IsTrue();
+        await Assert.That(isNullOrEmpty(new Context { FieldB = "NCalc" })).IsFalse();
     }
 
     [Test]
@@ -648,9 +683,13 @@ public class LambdaTests
     [Arguments(int.MaxValue, '*', int.MaxValue)]
     public void ShouldHandleOverflowInt(int a, char op, int b)
     {
-        var e = new Expression($"[a] {op} [b]", ExpressionOptions.OverflowProtection, CultureInfo.InvariantCulture);
-        e.Parameters["a"] = a;
-        e.Parameters["b"] = b;
+        var parameters = new Dictionary<string, object?>
+        {
+            ["a"] = a,
+            ["b"] = b
+        };
+        var context = new ExpressionContext(parameters);
+        var e = new Expression($"[a] {op} [b]", ExpressionOptions.OverflowProtection, context,CultureInfo.InvariantCulture);
 
         var lambda = e.ToLambda<int>(CancellationToken.None);
 
@@ -660,9 +699,79 @@ public class LambdaTests
     [Test]
     public async Task ShouldAllowPowWithDecimals()
     {
-        var e = new Expression("Pow(3.1, 2)", ExpressionOptions.DecimalAsDefault, CultureInfo.InvariantCulture);
+        var e = new Expression("Pow(3.1, 2)", ExpressionOptions.DecimalAsDefault, null, CultureInfo.InvariantCulture);
         var lambda = e.ToLambda<decimal>(CancellationToken.None);
         await Assert.That(lambda()).IsEqualTo(9.61m);
+    }
+
+    [Test]
+    [Timeout(5_000)]
+    public async Task ShouldPowDecimalsWithAHugeExponentQuickly(CancellationToken cancellationToken)
+    {
+        var e = new Expression("Pow(0.5, 2147483647)", ExpressionOptions.DecimalAsDefault, null, CultureInfo.InvariantCulture);
+        var lambda = e.ToLambda<decimal>(cancellationToken);
+        await Assert.That(lambda()).IsEqualTo(0m);
+    }
+
+    [Test]
+    public async Task ShouldPowDecimalsWithAFractionalExponent()
+    {
+        var e = new Expression("Pow(1.05, 2.5)", ExpressionOptions.DecimalAsDefault, null, CultureInfo.InvariantCulture);
+        var lambda = e.ToLambda<decimal>(CancellationToken.None);
+        await Assert.That(lambda()).IsEqualTo((decimal)Math.Pow(1.05, 2.5));
+    }
+
+    [Test]
+    [Arguments("Round(1.25, 1)", "1.2")]
+    [Arguments("Round(1.35, 1)", "1.4")]
+    [Arguments("Round(1234567890.123456789, 5)", "1234567890.12346")]
+    public async Task ShouldRoundDecimals(string expression, string expected)
+    {
+        // Building the lambda used to fail because the decimal argument was passed to Math.Round(double, ...).
+        var e = new Expression(expression, ExpressionOptions.DecimalAsDefault, null, CultureInfo.InvariantCulture);
+        var lambda = e.ToLambda<decimal>(CancellationToken.None);
+        await Assert.That(lambda()).IsEqualTo(decimal.Parse(expected, CultureInfo.InvariantCulture));
+    }
+
+    [Test]
+    public async Task ShouldRoundDecimalsAwayFromZeroWhenConfigured()
+    {
+        var e = new Expression("Round(1.25, 1)", ExpressionOptions.DecimalAsDefault | ExpressionOptions.RoundAwayFromZero, null, CultureInfo.InvariantCulture);
+        var lambda = e.ToLambda<decimal>(CancellationToken.None);
+        await Assert.That(lambda()).IsEqualTo(1.3m);
+    }
+
+    [Test]
+    [Arguments("Max(1234567890.1234567891, 1)", "1234567890.1234567891")]
+    [Arguments("Max(2, 1234567890.1234567891)", "1234567890.1234567891")]
+    [Arguments("Min(1234567890.1234567891, 1234567890.1234567892)", "1234567890.1234567891")]
+    [Arguments("Min(2, 1.5)", "1.5")]
+    public async Task ShouldKeepDecimalPrecisionInMaxAndMin(string expression, string expected)
+    {
+        // Max and Min used to compare as doubles, which cannot hold these digits.
+        var e = new Expression(expression, ExpressionOptions.DecimalAsDefault, null, CultureInfo.InvariantCulture);
+        var lambda = e.ToLambda<decimal>(CancellationToken.None);
+        await Assert.That(lambda()).IsEqualTo(decimal.Parse(expected, CultureInfo.InvariantCulture));
+    }
+
+    [Test]
+    [Arguments(2, 2)]
+    [Arguments(2.0, 2)]
+    [Arguments(2, 2.0)]
+    [Arguments(2.0, 2.0)]
+    public async Task ShouldAllowExponentiationWithDifferentTypes(object a, object b)
+    {
+        var parameters = new Dictionary<string, object?>
+        {
+            ["a"] = a,
+            ["b"] = b
+        };
+
+        var context = new ExpressionContext(parameters);
+        var e = new Expression($"[a] ** [b]", ExpressionOptions.OverflowProtection, context, CultureInfo.InvariantCulture);
+
+        var lambda = e.ToLambda<int>(CancellationToken.None);
+        await Assert.That(lambda()).IsEqualTo(4);
     }
 
     [Test]
@@ -721,6 +830,10 @@ public class LambdaTests
     [Arguments("TEST", "%est", true, ExpressionOptions.CaseInsensitiveStringComparer)]
     [Arguments("this is a test", "%is a%", true, ExpressionOptions.None)]
     [Arguments("this is a test", "%ITS A%", false, ExpressionOptions.None)]
+    [Arguments("100%", @"%\%", true, ExpressionOptions.None)]
+    [Arguments("1000", @"%\%", false, ExpressionOptions.None)]
+    [Arguments("Hello_world", @"%\_%", true, ExpressionOptions.None)]
+    [Arguments("Hello-world", @"%\_%", false, ExpressionOptions.None)]
     public async Task ShouldHandleLikeOperator(string val, string right, bool expected, ExpressionOptions opts)
     {
         string[] ops = ["like", "not like"];
@@ -758,6 +871,20 @@ public class LambdaTests
                 await Assert.That(actualAbs).IsFalse();
             }
         }
+    }
+
+    [Test]
+    public async Task ShouldHandleEscapeLikeFunction()
+    {
+        var expression = new Expression("EscapeLike(x)");
+        expression.Parameters["x"] = "100%_";
+
+        var lambda = expression.ToLambda<string>(CancellationToken.None);
+
+        var actual = lambda();
+
+        await Assert.That(actual).IsEqualTo(@"100\%\_");
+        await Assert.That(actual).IsEqualTo((string)expression.Evaluate(CancellationToken.None)!);
     }
 
     [Test]

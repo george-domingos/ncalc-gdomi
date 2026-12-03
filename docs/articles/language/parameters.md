@@ -3,7 +3,7 @@
 ## Static parameters
 
 Static parameters are values which can be defined before the evaluation of an expression.
-These parameters can be accessed using the <xref:NCalc.ExpressionBase`1.Parameters> property of the <xref:NCalc.Expression>
+These parameters can be accessed using the <xref:NCalc.Expression.Parameters> property of the <xref:NCalc.Expression>
 instance.
 
 ```c#
@@ -33,7 +33,7 @@ surface.Parameters["L"] = 2;
 ## Dynamic parameters
 
 Sometimes parameters can be even more complex to evaluate and need a dedicated method to be evaluated. This can be done
-using the <xref:NCalc.ExpressionParameter> delegate.
+using the <xref:NCalc.Handlers.ExpressionParameter> delegate.
 
 ```c#
 var expression = new Expression("Round(Pow([Pi], 2) + Pow([Pi], 2) + [X], 2)");
@@ -44,6 +44,21 @@ expression.Parameters["X"] = 10;
 expression.DynamicParameters["Pi"] = _ => {
     Console.WriteLine("I'm evaluating π!");
     return 3.14;
+};
+```
+
+## Async dynamic parameters
+
+When parameter resolution needs asynchronous I/O, use <xref:NCalc.Expression.AsyncParameters> together with
+<xref:NCalc.Expression.EvaluateAsync(System.Threading.CancellationToken)>.
+
+```csharp
+var expression = new Expression("userName == 'alice'");
+
+expression.AsyncParameters["userName"] = async args =>
+{
+    await Task.Delay(100, args.CancellationToken);
+    return "alice";
 };
 ```
 
@@ -83,11 +98,19 @@ var expression = new Expression("{PageState} ==  'List'");
 
 ## Multi-valued parameters
 
-When parameters are `IEnumerable` and the <xref:NCalc.ExpressionOptions.IterateParameters> is
-used, the result is a `List<object?>` made of the evaluation of each value in the parameter.
+When parameters are `IEnumerable` and <xref:NCalc.ExpressionEvaluationOptions.IterateParameters> is enabled, the result
+is a `List<object?>` made of the evaluation of each value in the parameter.
 
 ```c#
-var expression = new Expression("(a * b) ** c", ExpressionOptions.IterateParameters);
+var configuration = new ExpressionConfiguration
+{
+    Evaluation = new ExpressionEvaluationOptions
+    {
+        IterateParameters = true
+    }
+};
+
+var expression = new Expression("(a * b) ** c", configuration);
 expression.Parameters["a"] = new int[] { 1, 2, 3, 4, 5 };
 expression.Parameters["b"] = new int[] { 6, 7, 8, 9, 0 };
 expression.Parameters["c"] = 3;
@@ -114,13 +137,34 @@ expression.EvaluateParameter += delegate(string name, ParameterEventArgs args)
 };
 ```
 
+For asynchronous parameter resolution, use `EvaluateAsyncParameter`. During `EvaluateAsync()`, NCalc checks
+`EvaluateParameter` first and only calls `EvaluateAsyncParameter` if the synchronous handler did not set `Result`.
+
+```csharp
+expression.EvaluateAsyncParameter += async (name, args) =>
+{
+    if (name != "tenantId")
+        return;
+
+    await Task.Delay(100, args.CancellationToken);
+    args.Result = 42;
+};
+```
+
 ## Compare with null parameters
 
-When parameter is null and <xref:NCalc.ExpressionOptions.AllowNullParameter> is used, comparison of values to null is
-allowed.
+When <xref:NCalc.ExpressionEvaluationOptions.AllowNullParameter> is enabled, comparison of values to `null` is allowed.
 
 ```c#
-var expression = new Expression("'a string' == null", ExpressionOptions.AllowNullParameter);
+var configuration = new ExpressionConfiguration
+{
+    Evaluation = new ExpressionEvaluationOptions
+    {
+        AllowNullParameter = true
+    }
+};
+
+var expression = new Expression("'a string' == null", configuration);
 (bool)expression.Evaluate();
 
 //  False
@@ -132,7 +176,7 @@ var expression = new Expression("'a string' == null", ExpressionOptions.AllowNul
 var expression = new Expression ("if(x=0,x,y)"); 
 expression.Parameters["x"] = 1;
 expression.Parameters["y"] = "pan";
-var parameters = expression.GetParametersNames(); 
+var parameters = expression.GetParameterNames(); 
 //  x
 //  y
 ```

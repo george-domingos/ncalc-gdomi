@@ -9,6 +9,16 @@ Expressions can be combined using operators, each with a specific precedence pri
 5. **Additive**
 6. **Relational**
 7. **Logical**
+8. **Null coalescing**
+9. **Conditional**
+
+Word operators (`and`, `or`, `not`, `in`, `not in`, `like`, and `not like`) are case-insensitive
+keywords, not prefixes of longer ASCII words. For example, `true orElse` is invalid, while
+`true or orElse` refers to a parameter named `orElse`. Use whitespace or punctuation to separate
+keywords from operands.
+
+`not in` and `not like` require a single space between their words. Unary `not` requires
+whitespace or `(` before its operand; `not(true)` is valid, but `not[flag]` is not.
 
 ## Primary
 
@@ -103,6 +113,11 @@ These operators compare two values to check equality or inequality.
 * `=`, `==` : Equal to
 * `!=`, `<>` : Not equal to
 
+> **Note:** The single equals sign `=` is accepted as an equality operator for
+> convenience and legacy reasons, but you can require `==` by setting
+> `LogicalExpressionParserOptions.DisallowSingleEquals = true`. When disabled, expressions such
+> as `2 + 3 = 5` fail to parse, while `2 + 3 == 5` remains valid.
+
 **Examples:**
 ```csharp
 42 == 42            // true
@@ -157,12 +172,24 @@ Patterns can include:
 * `%` to match any sequence of characters.
 * `_` to match any single character.
 
+Use a backslash (`\`) to escape wildcard characters when they should be matched literally:
+* `\%` matches a literal percent sign.
+* `\_` matches a literal underscore.
+* `\\` matches a literal backslash.
+
+Use `EscapeLike(value)` when passing user input into a `LIKE` pattern and the input should be matched literally.
+
 **Examples:**
 ```csharp
 'HelloWorld' LIKE 'Hello%'     // True
 'Test123' NOT LIKE 'Test__'    // False
 '2024-08-28' LIKE '2024-08-__' // True
 'abc' LIKE 'a%'                // True
+'100%' LIKE '%\%'              // True
+'1000' LIKE '%\%'              // False
+'Hello_world' LIKE '%\_%'      // True
+'Hello-world' LIKE '%\_%'      // False
+'100%' LIKE EscapeLike('100%') // True
 ```
 
 ## Logical
@@ -179,6 +206,23 @@ true or false and true    // Evaluates to true
 ```
 
 *Note:* The `and` operator has higher priority than the `or` operator. Hence, in the example above, `false and true` is evaluated first.
+
+## Null coalescing
+
+The `??` operator returns its left operand when it is not `null`; otherwise, it evaluates and returns its right operand.
+The right operand is evaluated only when needed, and chained coalesce operators are grouped from right to left.
+
+```csharp
+[displayName] ?? 'Anonymous'
+[preferredName] ?? [userName] ?? 'Anonymous'
+```
+
+Using the `null` identifier directly still requires
+<xref:NCalc.ExpressionEvaluationOptions.AllowNullParameter>:
+
+```csharp
+null ?? true // Evaluates to true when AllowNullParameter is enabled
+```
 
 ## Bitwise
 

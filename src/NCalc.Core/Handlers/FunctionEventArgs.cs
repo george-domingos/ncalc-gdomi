@@ -7,13 +7,15 @@ public class FunctionEventArgs(
     Guid id,
     LogicalExpressionList arguments,
     ExpressionContext context,
-    ILogicalExpressionVisitor<object?> syncVisitor,
+    ExpressionEvaluationOptions evaluationOptions,
+    CultureInfo cultureInfo,
+    ILogicalExpressionVisitor<object?>? syncVisitor,
     ILogicalExpressionVisitor<Task<object?>>? asyncVisitor,
     CancellationToken cancellationToken)
     : EventArgs, IReadOnlyList<LogicalExpression>
 {
     private LogicalExpressionList Arguments { get; } = arguments;
-    private ILogicalExpressionVisitor<object?> SyncVisitor { get; } = syncVisitor;
+    private ILogicalExpressionVisitor<object?>? SyncVisitor { get; } = syncVisitor;
     private ILogicalExpressionVisitor<Task<object?>>? AsyncVisitor { get; } = asyncVisitor;
 
     [Obsolete("Use Evaluate/EvaluateAsync, Count, or the indexer directly instead.")]
@@ -22,6 +24,8 @@ public class FunctionEventArgs(
     public Guid Id { get; } = id;
 
     public ExpressionContext Context { get; } = context;
+    public ExpressionEvaluationOptions EvaluationOptions { get; } = evaluationOptions;
+    public CultureInfo CultureInfo { get; } = cultureInfo;
     public CancellationToken CancellationToken { get; } = cancellationToken;
 
     public object? Result
@@ -42,6 +46,9 @@ public class FunctionEventArgs(
 
     public object? Evaluate(int index)
     {
+        if (SyncVisitor is null)
+            throw new NCalcEvaluationException("Cannot evaluate synchronously because the synchronous visitor is not available.");
+
         return Arguments[index].Accept(SyncVisitor);
     }
 
@@ -49,7 +56,7 @@ public class FunctionEventArgs(
     {
         if (AsyncVisitor is null)
             throw new NCalcEvaluationException(
-                "Asynchronous binary value evaluation is not available in this context.");
+                "Asynchronous function argument evaluation is not available in this context.");
 
         return Arguments[index].Accept(AsyncVisitor);
     }

@@ -1,6 +1,6 @@
 #nullable enable
 using NCalc.Exceptions;
-using NCalc.Parser;
+using NCalc.Helpers;
 using System.Threading.Tasks;
 
 namespace NCalc.Tests;
@@ -42,18 +42,18 @@ public class EvaluationTests
         ein.Parameters["1"] = 2;
         ein.Parameters["2"] = 5;
 
-        await Assert.That(ein.Evaluate(CancellationToken.None)).IsEqualTo(true);
+        await Assert.That(ein.Evaluate<bool>(CancellationToken.None)).IsTrue();
 
         var eout = new Expression("in((2 + 2), [1], [2], 1 + 2, 3)");
         eout.Parameters["1"] = 2;
         eout.Parameters["2"] = 5;
 
-        await Assert.That(eout.Evaluate(CancellationToken.None)).IsEqualTo(false);
+        await Assert.That(eout.Evaluate<bool>(CancellationToken.None)).IsFalse();
 
         // Should work with strings
         var estring = new Expression("in('to' + 'to', 'titi', 'toto')");
 
-        await Assert.That(estring.Evaluate(CancellationToken.None)).IsEqualTo(true);
+        await Assert.That(estring.Evaluate<bool>(CancellationToken.None)).IsTrue();
     }
 
     [Test]
@@ -63,19 +63,27 @@ public class EvaluationTests
     }
 
     [Test]
+    [Arguments("true ? 1 : false ? 2 : 3", 1)]
+    [Arguments("false ? 1 : true ? 2 : 3", 2)]
+    [Arguments("false ? 1 : false ? 2 : 3", 3)]
+    public async Task ShouldEvaluateNestedTernaryExpression(string expression, object expected)
+    {
+        await Assert.That(new Expression(expression).Evaluate(CancellationToken.None)).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task Should_Not_Throw_Function_Not_Found_Issue_110()
     {
         const string expressionStr = "IN([acp_associated_person_transactions], 'T', 'Z', 'A')";
-        var expression = new Expression(expressionStr)
+        var expression = new Expression(expressionStr, ExpressionOptions.IgnoreCaseAtBuiltInFunctions)
         {
-            Options = ExpressionOptions.RoundAwayFromZero | ExpressionOptions.IgnoreCaseAtBuiltInFunctions,
             Parameters =
             {
                 ["acp_associated_person_transactions"] = 'T'
             }
         };
 
-        await Assert.That(expression.Evaluate(CancellationToken.None)).IsEqualTo(true);
+        await Assert.That(expression.Evaluate<bool>(CancellationToken.None)).IsTrue();
     }
 
     [Test]
@@ -138,18 +146,40 @@ public class EvaluationTests
     {
         var dateSeparator = CultureInfo.CurrentCulture.DateTimeFormat.DateSeparator;
         await Assert.That(new Expression($"#1{dateSeparator}1{dateSeparator}2009#==#1{dateSeparator}1{dateSeparator}2009#")
-            .Evaluate(CancellationToken.None)).IsEqualTo(true);
+            .Evaluate<bool>(CancellationToken.None)).IsTrue();
         await Assert.That(new Expression($"#2{dateSeparator}1{dateSeparator}2009#==#1{dateSeparator}1{dateSeparator}2009#")
-            .Evaluate(CancellationToken.None)).IsEqualTo(false);
+            .Evaluate<bool>(CancellationToken.None)).IsFalse();
     }
 
     [Test]
-    public async Task ShouldRoundAwayFromZero()
+    public async Task ShouldUseConfiguredMidpointRounding()
     {
         await Assert.That(new Expression("Round(22.5, 0)")
             .Evaluate(CancellationToken.None)).IsEqualTo(22d);
-        await Assert.That(new Expression("Round(22.5, 0)", ExpressionOptions.RoundAwayFromZero)
+        await Assert.That(new Expression("Round(22.5, 0)", new ExpressionConfiguration
+        {
+            Evaluation = new ExpressionEvaluationOptions
+            {
+                Math = new MathOptions { MidpointRounding = MidpointRounding.AwayFromZero }
+            }
+        })
             .Evaluate(CancellationToken.None)).IsEqualTo(23d);
+    }
+
+    [Test]
+    public async Task ShouldApplyConfiguration()
+    {
+        var expression = new Expression("Round(22.5, 0)");
+
+        expression.Configuration = new ExpressionConfiguration
+        {
+            Evaluation = new ExpressionEvaluationOptions
+            {
+                Math = new MathOptions { MidpointRounding = MidpointRounding.AwayFromZero }
+            }
+        };
+
+        await Assert.That(expression.Evaluate(CancellationToken.None)).IsEqualTo(23d);
     }
 
     [Test]
@@ -174,10 +204,10 @@ public class EvaluationTests
     {
         var options = new LogicalExpressionParserOptions
         {
-            ArgumentSeparator = LogicalExpressionArgumentSeparator.Semicolon
+            ArgumentSeparator = ArgumentSeparator.Semicolon
         };
 
-        var context = new LogicalExpressionParserContext(expression, options);
+        var context = new LogicalExpressionParseContext(expression, options);
 
         var logicalExpression = LogicalExpressionParser.Parse(context);
 

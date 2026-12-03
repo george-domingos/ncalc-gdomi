@@ -1,12 +1,17 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
+        <!-- .NET Framework consumers use the .NET Standard 2.0 asset. -->
+        <TargetFrameworks>netstandard2.0;net8.0;net10.0;net11.0</TargetFrameworks>
         <LangVersion>latest</LangVersion>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <Description>Default Parlot-based parser for NCalc expressions, including parser options and argument separator configuration.</Description>
         <SignAssembly>true</SignAssembly>
+        <RootNamespace>NCalc</RootNamespace>
         <AssemblyOriginatorKeyFile>../../NCalc.snk</AssemblyOriginatorKeyFile>
+        <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+        <CompilerGeneratedFilesOutputPath>obj\$(Configuration)\$(TargetFramework)</CompilerGeneratedFilesOutputPath>
     </PropertyGroup>
 
     <ItemGroup>
@@ -14,7 +19,11 @@
     </ItemGroup>
 
     <ItemGroup>
-      <PackageReference Include="Parlot" Version="1.5.7" />
+      <PackageReference Include="Parlot.SourceGenerator" PrivateAssets="all" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+      <PackageReference Include="System.Memory" />
     </ItemGroup>
 
     <ItemGroup>
@@ -22,6 +31,7 @@
             <Pack>True</Pack>
             <PackagePath>/</PackagePath>
         </None>
+        <None Include="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="/" />
     </ItemGroup>
 
 </Project>
