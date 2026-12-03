@@ -188,6 +188,8 @@ public static class BuiltInFunctionHelper
         var comparer = functionData.EvaluationOptions.StringComparer;
         if (functionData.EvaluationOptions.PreserveLegacyScorbBehavior)
         {
+            if (left is string leftText && right is string rightText)
+                return comparer.Compare(leftText, rightText) == 0;
             if (TypeHelper.TryCompareLegacyText(left, right, comparer, out var equal))
                 return equal;
             return TypeHelper.CompareUsingLegacyScorbRules(left, right, comparer, functionData.CultureInfo) == ComparisonResult.Equal;

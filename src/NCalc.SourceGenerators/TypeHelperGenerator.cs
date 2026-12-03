@@ -114,8 +114,10 @@ public sealed class TypeHelperGenerator : IIncrementalGenerator
         builder.AppendLine("    {");
         foreach (var type in metadata.BuiltInTypeOrder)
         {
-            if (type != "object")
-                builder.AppendLine($"        if ({GenerateTypeMatchExpression(type)}) return typeof({type});");
+            var match = type == "object"
+                ? "a?.GetType() == typeof(object) || b?.GetType() == typeof(object)"
+                : GenerateTypeMatchExpression(type);
+            builder.AppendLine($"        if ({match}) return typeof({type});");
         }
         builder.AppendLine("        return a?.GetType() ?? typeof(object);");
         builder.AppendLine("    }");
