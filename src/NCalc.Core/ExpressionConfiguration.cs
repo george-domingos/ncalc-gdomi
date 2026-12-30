@@ -67,6 +67,7 @@ public sealed class ExpressionConfiguration
 
                 Math = new MathOptions
                 {
+                    PreserveLegacyScorbBehavior = preserveLegacyScorbBehavior,
                     FloatingPointNumberType = GetFloatingPointNumberType(options),
                     IntegerNumberType = GetIntegerNumberType(options),
                     AllowBooleanCalculation = options.HasFlag(ExpressionOptions.AllowBooleanCalculation),

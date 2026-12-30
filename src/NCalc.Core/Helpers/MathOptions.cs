@@ -29,6 +29,12 @@ public sealed class MathOptions
     public bool OverflowProtection { get; init; }
 
     /// <summary>
+    /// Uses the legacy SCORB numeric promotion: enums are promoted by their underlying type, a wider integer wins over
+    /// a floating point operand, and math functions return <see cref="double"/> for <see cref="decimal"/> values.
+    /// </summary>
+    public bool PreserveLegacyScorbBehavior { get; init; }
+
+    /// <summary>
     /// Gets the midpoint rounding strategy.
     /// </summary>
     public MidpointRounding MidpointRounding { get; init; } = MidpointRounding.ToEven;

@@ -145,9 +145,7 @@ public static partial class LogicalExpressionParser
         var openParen = Terms.Char('(');
         var closeParen = Terms.Char(')');
         var openBrace = Terms.Char('[');
-        var closeBrace = Terms.Char(']');
         var openCurlyBrace = Terms.Char('{');
-        var closeCurlyBrace = Terms.Char('}');
         var questionMark = Terms.Char('?');
         var coalesce = Terms.Text("??").When((_, _) => !options.PreserveLegacyScorbBehavior);
         var colon = Terms.Char(':');
@@ -172,12 +170,13 @@ public static partial class LogicalExpressionParser
         // "(" expression ")"
         var groupExpression = Between(openParen, expression, closeParen).Named("Group");
 
+        // The delimiter is a literal: a term would skip the white space before it and drop it from the name.
         var braceIdentifier = openBrace
-            .SkipAnd(AnyCharBefore(closeBrace, failOnEof: true, consumeDelimiter: true)
+            .SkipAnd(AnyCharBefore(Literals.Char(']'), failOnEof: true, consumeDelimiter: true)
                 .Else(static context => throw new NCalcParserException($"Brace not closed. at position {context.Scanner.Cursor.Position}")));
 
         var curlyBraceIdentifier =
-            openCurlyBrace.SkipAnd(AnyCharBefore(closeCurlyBrace, failOnEof: true, consumeDelimiter: true)
+            openCurlyBrace.SkipAnd(AnyCharBefore(Literals.Char('}'), failOnEof: true, consumeDelimiter: true)
                 .Else(static context => throw new NCalcParserException($"Brace not closed. at position {context.Scanner.Cursor.Position}")));
 
         // ("[" | "{") anything ("]" | "}"). The names come from a pool, so the trees of parsed expressions share them.

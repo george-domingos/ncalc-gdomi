@@ -17,7 +17,7 @@ public static class MathHelper
         a = ConvertIfNeeded(a, options, cultureInfo);
         b = ConvertIfNeeded(b, options, cultureInfo);
 
-        ConvertToHighestPrecision(ref a, ref b, cultureInfo);
+        ConvertToHighestPrecision(ref a, ref b, options, cultureInfo);
         return BinaryOperators.Add(a, b, options.OverflowProtection);
     }
 
@@ -29,7 +29,7 @@ public static class MathHelper
         a = ConvertIfNeeded(a, options, cultureInfo);
         b = ConvertIfNeeded(b, options, cultureInfo);
 
-        ConvertToHighestPrecision(ref a, ref b, cultureInfo);
+        ConvertToHighestPrecision(ref a, ref b, options, cultureInfo);
         return BinaryOperators.Subtract(a, b, options.OverflowProtection);
     }
 
@@ -41,7 +41,7 @@ public static class MathHelper
         a = ConvertIfNeeded(a, options, cultureInfo);
         b = ConvertIfNeeded(b, options, cultureInfo);
 
-        ConvertToHighestPrecision(ref a, ref b, cultureInfo);
+        ConvertToHighestPrecision(ref a, ref b, options, cultureInfo);
         return BinaryOperators.Multiply(a, b, options.OverflowProtection);
     }
 
@@ -56,7 +56,7 @@ public static class MathHelper
         if (!(TypeHelper.IsReal(a) || TypeHelper.IsReal(b)))
             a = Convert.ToDouble(a, cultureInfo);
 
-        ConvertToHighestPrecision(ref a, ref b, cultureInfo);
+        ConvertToHighestPrecision(ref a, ref b, options, cultureInfo);
         return BinaryOperators.Divide(a, b, options.OverflowProtection);
     }
 
@@ -68,7 +68,7 @@ public static class MathHelper
         a = ConvertIfNeeded(a, options, cultureInfo);
         b = ConvertIfNeeded(b, options, cultureInfo);
 
-        ConvertToHighestPrecision(ref a, ref b, cultureInfo);
+        ConvertToHighestPrecision(ref a, ref b, options, cultureInfo);
         return BinaryOperators.Modulo(a, b);
     }
 
@@ -90,7 +90,7 @@ public static class MathHelper
         a = ConvertIfNeeded(a, options, cultureInfo);
         b = ConvertIfNeeded(b, options, cultureInfo);
 
-        var typeCode = ConvertToHighestPrecision(ref a, ref b, cultureInfo);
+        var typeCode = ConvertToHighestPrecision(ref a, ref b, options, cultureInfo);
 
         return typeCode switch
         {
@@ -129,7 +129,7 @@ public static class MathHelper
         a = ConvertIfNeeded(a, options, cultureInfo);
         b = ConvertIfNeeded(b, options, cultureInfo);
 
-        var typeCode = ConvertToHighestPrecision(ref a, ref b, cultureInfo);
+        var typeCode = ConvertToHighestPrecision(ref a, ref b, options, cultureInfo);
 
         return typeCode switch
         {
@@ -148,10 +148,10 @@ public static class MathHelper
         };
     }
 
-    private static TypeCode ConvertToHighestPrecision(ref object a, ref object b, CultureInfo cultureInfo)
+    private static TypeCode ConvertToHighestPrecision(ref object a, ref object b, MathOptions options, CultureInfo cultureInfo)
     {
-        var typeInfoA = TypeHelper.GetNumericTypeInfo(a);
-        var typeInfoB = TypeHelper.GetNumericTypeInfo(b);
+        var typeInfoA = GetNumericTypeInfo(a, options);
+        var typeInfoB = GetNumericTypeInfo(b, options);
         var typeCodeA = typeInfoA.TypeCode;
         var typeCodeB = typeInfoB.TypeCode;
 
@@ -167,7 +167,7 @@ public static class MathHelper
             return typeCodeA;
         }
 
-        if (typeInfoB.IsFloatingPoint && !typeInfoA.IsFloatingPoint)
+        if (typeInfoB.IsFloatingPoint && !typeInfoA.IsFloatingPoint && !options.PreserveLegacyScorbBehavior)
         {
             a = Convert.ChangeType(a, typeCodeB, cultureInfo);
             return typeCodeB;
@@ -198,9 +198,18 @@ public static class MathHelper
         return typeCodeB;
     }
 
+    private static NumericTypeInfo GetNumericTypeInfo(object value, MathOptions options)
+    {
+        // Legacy SCORB promotes enums by their underlying type.
+        if (options.PreserveLegacyScorbBehavior && value is Enum)
+            value = Convert.ChangeType(value, Type.GetTypeCode(value.GetType()), CultureInfo.InvariantCulture);
+
+        return TypeHelper.GetNumericTypeInfo(value);
+    }
+
     public static object Abs(object? a, MathOptions options, CultureInfo cultureInfo)
     {
-        if (a is decimal aDecimal)
+        if (a is decimal aDecimal && !options.PreserveLegacyScorbBehavior)
         {
             return Math.Abs(aDecimal);
         }
@@ -235,7 +244,7 @@ public static class MathHelper
 
     public static object Ceiling(object? a, MathOptions options, CultureInfo cultureInfo)
     {
-        if (a is decimal aDecimal)
+        if (a is decimal aDecimal && !options.PreserveLegacyScorbBehavior)
         {
             return Math.Ceiling(aDecimal);
         }
@@ -260,7 +269,7 @@ public static class MathHelper
 
     public static object Floor(object? a, MathOptions options, CultureInfo cultureInfo)
     {
-        if (a is decimal aDecimal)
+        if (a is decimal aDecimal && !options.PreserveLegacyScorbBehavior)
         {
             return Math.Floor(aDecimal);
         }
@@ -296,7 +305,7 @@ public static class MathHelper
 
     public static object Pow(object? a, object? b, MathOptions options, CultureInfo cultureInfo)
     {
-        if (a is decimal aDecimal)
+        if (a is decimal aDecimal && !options.PreserveLegacyScorbBehavior)
             return Pow(aDecimal, ConvertToDecimal(b, cultureInfo));
 
         if (options.FloatingPointNumberType is FloatingPointNumberType.Decimal)
@@ -345,7 +354,7 @@ public static class MathHelper
     {
         var digits = ConvertToInt(b, cultureInfo);
 
-        if (a is decimal aDecimal)
+        if (a is decimal aDecimal && !options.PreserveLegacyScorbBehavior)
         {
             return Math.Round(aDecimal, digits, rounding);
         }
@@ -360,7 +369,7 @@ public static class MathHelper
 
     public static object Sign(object? a, MathOptions options, CultureInfo cultureInfo)
     {
-        if (a is decimal aDecimal)
+        if (a is decimal aDecimal && !options.PreserveLegacyScorbBehavior)
         {
             return Math.Sign(aDecimal);
         }
@@ -390,7 +399,7 @@ public static class MathHelper
 
     public static object Truncate(object? a, MathOptions options, CultureInfo cultureInfo)
     {
-        if (a is decimal aDecimal)
+        if (a is decimal aDecimal && !options.PreserveLegacyScorbBehavior)
         {
             return Math.Truncate(aDecimal);
         }
